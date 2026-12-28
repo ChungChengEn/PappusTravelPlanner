@@ -9,22 +9,13 @@ extension CollaborationLabels on AppLocalizations {
   };
 
   String get sharedTrips => _label('Shared trips', 'Geteilte Reisen', '共編行程');
-  String get shareLive => _label(
-    'Start a shared plan',
-    'Gemeinsamen Plan erstellen',
-    '建立共編行程',
-  );
-  String get collabName => _label(
-    'Your display name',
-    'Dein Anzeigename',
-    '你的暱稱',
-  );
+  String get shareLive =>
+      _label('Start a shared plan', 'Gemeinsamen Plan erstellen', '建立共編行程');
+  String get collabName =>
+      _label('Your display name', 'Dein Anzeigename', '你的暱稱');
   String get serverOrigin => _label('Server URL', 'Serveradresse', '共編伺服器網址');
-  String get createKey => _label(
-    'Server creation key',
-    'Erstellungsschlüssel',
-    '伺服器建立金鑰',
-  );
+  String get createKey =>
+      _label('Server creation key', 'Erstellungsschlüssel', '伺服器建立金鑰');
   String get scopeWarning => _label(
     'Only the trip title, your name and the stops selected below go to this server. Its operator can read them. Edits affect the shared plan only.',
     'Der Server erhält nur Reisetitel, Anzeigename und die ausgewählten Stationen. Der Betreiber kann sie lesen. Nur der gemeinsame Plan wird bearbeitet.',
@@ -46,21 +37,15 @@ extension CollaborationLabels on AppLocalizations {
   String get liveEditor => _label('Can edit', 'Bearbeiten', '可編輯');
   String get liveViewer => _label('View only', 'Nur ansehen', '可檢視');
   String get liveMembers => _label('Members', 'Mitglieder', '成員');
-  String get inviteMember => _label(
-    'Invite a member',
-    'Mitglied einladen',
-    '邀請旅伴',
-  );
+  String get inviteMember =>
+      _label('Invite a member', 'Mitglied einladen', '邀請旅伴');
   String get linkHint => _label(
     'One use within 24 hours. Paste this link into Shared trips in Pappus.',
     'Einmalig 24 Stunden gültig. Link in Pappus unter Geteilte Reisen einfügen.',
     '24 小時內限用一次。請將連結貼到 Pappus 的「共編行程」。',
   );
-  String get accessTitle => _label(
-    'Private access link',
-    'Persönlicher Zugangslink',
-    '個人存取連結',
-  );
+  String get accessTitle =>
+      _label('Private access link', 'Persönlicher Zugangslink', '個人存取連結');
   String get accessHint => _label(
     'Save this link privately to reopen after restarting. Anyone with it can act as you. Never use it to invite others.',
     'Bewahre diesen Link privat für den nächsten Start auf. Er gewährt deine Rechte. Niemals als Einladung teilen.',
@@ -98,37 +83,25 @@ extension CollaborationLabels on AppLocalizations {
     'Zugriff beendet oder gemeinsamer Plan geschlossen.',
     '已失去存取權或共編行程已關閉。',
   );
-  String get liveUpdated => _label(
-    'Plan updated',
-    'Plan aktualisiert',
-    '已同步最新行程',
-  );
+  String get liveUpdated =>
+      _label('Plan updated', 'Plan aktualisiert', '已同步最新行程');
   String get changeRole => _label(
     'Your permission changed',
     'Deine Rechte wurden geändert',
     '你的共編權限已變更',
   );
   String get liveJoined => _label('Joined the trip', 'Beigetreten', '已加入行程');
-  String get leavePlan => _label(
-    'Leave shared trip',
-    'Reise verlassen',
-    '退出共編',
-  );
-  String get closePlan => _label(
-    'Delete shared plan',
-    'Gemeinsamen Plan löschen',
-    '刪除共編行程',
-  );
+  String get leavePlan =>
+      _label('Leave shared trip', 'Reise verlassen', '退出共編');
+  String get closePlan =>
+      _label('Delete shared plan', 'Gemeinsamen Plan löschen', '刪除共編行程');
   String get closeWarning => _label(
     'Everyone loses access. Local copies are kept.',
     'Alle verlieren den Zugriff. Lokale Kopien bleiben erhalten.',
     '所有人將失去存取權，已另存的本機副本仍會保留。',
   );
-  String get savePlan => _label(
-    'Save a local copy',
-    'Lokale Kopie speichern',
-    '另存本機副本',
-  );
+  String get savePlan =>
+      _label('Save a local copy', 'Lokale Kopie speichern', '另存本機副本');
   String get copySaved => _label(
     'A separate trip was saved on this device.',
     'Separate Reise auf diesem Gerät gespeichert.',
@@ -141,21 +114,12 @@ extension CollaborationLabels on AppLocalizations {
     'Station für alle löschen?',
     '要從共編行程移除這一站嗎？',
   );
-  String get emptyPlan => _label(
-    'No stops yet',
-    'Noch keine Stationen',
-    '目前還沒有行程',
-  );
-  String get forgetSession => _label(
-    'Forget on this device',
-    'Auf diesem Gerät vergessen',
-    '從此裝置移除連線',
-  );
-  String get draftLabel => _label(
-    'Unsaved stop',
-    'Nicht gespeichert',
-    '未儲存的行程',
-  );
+  String get emptyPlan =>
+      _label('No stops yet', 'Noch keine Stationen', '目前還沒有行程');
+  String get forgetSession =>
+      _label('Forget on this device', 'Auf diesem Gerät vergessen', '從此裝置移除連線');
+  String get draftLabel =>
+      _label('Unsaved stop', 'Nicht gespeichert', '未儲存的行程');
 
   String roleLabel(String role) => switch (role) {
     'owner' => liveOwner,

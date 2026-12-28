@@ -264,7 +264,10 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
                             value: role,
                             child: Text(l.roleLabel(role)),
                           ),
-                      PopupMenuItem(value: 'remove', child: Text(l.trackRemove)),
+                      PopupMenuItem(
+                        value: 'remove',
+                        child: Text(l.trackRemove),
+                      ),
                     ],
                   )
                 : null,
@@ -309,7 +312,8 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
                       await _change(rev, {
                         'op': 'move',
                         'id': row.id,
-                        'before': anchor < rows.length && rows[anchor].day == row.day
+                        'before':
+                            anchor < rows.length && rows[anchor].day == row.day
                             ? rows[anchor].id
                             : null,
                       });
@@ -434,8 +438,7 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
                           onPressed: () => setState(() => _draft = null),
                         ),
                       ),
-                    if (_plan.items.isEmpty)
-                      Center(child: Text(l.emptyPlan)),
+                    if (_plan.items.isEmpty) Center(child: Text(l.emptyPlan)),
                   ],
                 );
               },

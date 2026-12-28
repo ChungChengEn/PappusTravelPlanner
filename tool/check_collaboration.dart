@@ -97,7 +97,10 @@ Future<void> _exercise(CollaborationApi a, CollaborationApi b) async {
         synced.items.single.title == stop.title,
     'Stale delete overwrote an edit or UTF-8 did not round-trip.',
   );
-  _check(await b.fetch(access.token, since: synced.rev) == null, 'Expected 204.');
+  _check(
+    await b.fetch(access.token, since: synced.rev) == null,
+    'Expected 204.',
+  );
   final alone = (await a.change(owner.token, synced.rev, {
     'op': 'remove',
     'id': guest.state.me,

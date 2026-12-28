@@ -267,13 +267,14 @@ class CollaborationApi {
       _credential(token);
     }
     final abort = Completer<void>();
-    final request = http.AbortableRequest(
-      body == null ? 'GET' : 'POST',
-      uri,
-      abortTrigger: abort.future,
-    )
-      ..followRedirects = false
-      ..headers['Authorization'] = 'Bearer $token';
+    final request =
+        http.AbortableRequest(
+            body == null ? 'GET' : 'POST',
+            uri,
+            abortTrigger: abort.future,
+          )
+          ..followRedirects = false
+          ..headers['Authorization'] = 'Bearer $token';
     if (body != null) {
       request.headers['Content-Type'] = 'application/json; charset=utf-8';
       request.bodyBytes = utf8.encode(jsonEncode(body));

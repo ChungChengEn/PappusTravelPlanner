@@ -690,7 +690,9 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                   _duplicateReversed(context, ref, title);
                 case _TripAction.collaborate:
                   final source = tripAsync.value;
-                  if (source != null) openCollaboration(context, source: source);
+                  if (source != null) {
+                    openCollaboration(context, source: source);
+                  }
                 case _TripAction.share:
                   _shareTrip(context, ref, title);
                 case _TripAction.pdf:

@@ -24,11 +24,9 @@ jobs:
       - name: Exercise two live Dart clients on loopback
         run: dart run tool/check_collaboration.dart
       - name: Verify Dart formatting
-        run: |
-          dart format lib/features/collaboration lib/features/trips/presentation/trip_{list,detail}_screen.dart test/{collaboration_api,collaboration_screen,plan_snapshot}_test.dart tool/check_collaboration.dart
-          git diff -- '*.dart'
+        run: dart format --output=none --set-exit-if-changed .
       - name: Check client and trip screens
-        run: flutter analyze --no-fatal-infos tool/check_collaboration.dart lib/features/collaboration lib/features/trips/presentation test/collaboration_api_test.dart test/collaboration_screen_test.dart test/plan_snapshot_test.dart
+        run: flutter analyze tool/check_collaboration.dart lib/features/collaboration lib/features/trips/presentation test/collaboration_api_test.dart test/collaboration_screen_test.dart test/plan_snapshot_test.dart
       - name: Test collaboration and existing trip navigation
         if: success() || failure()
         env:

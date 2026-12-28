@@ -152,7 +152,9 @@ void main() {
   });
 
   test('rejects invalid credentials without sending a request', () async {
-    final api = _api((_) async => fail('Malformed credentials left the device'));
+    final api = _api(
+      (_) async => fail('Malformed credentials left the device'),
+    );
     await expectLater(api.create('short', 'A', 'Trip', []), _error(-1));
     await expectLater(api.join('not-an-invite', 'A'), _error(-1));
     await expectLater(api.fetch('$_member\r\n'), _error(-1));

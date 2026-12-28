@@ -64,9 +64,9 @@ Future<void> _showLink(BuildContext context, String link, {String? role}) {
               await Clipboard.setData(ClipboardData(text: link));
               if (c.mounted) Navigator.pop(c);
               if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(l.copyOk)),
-                );
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(l.copyOk)));
               }
             } catch (_) {
               if (c.mounted) {

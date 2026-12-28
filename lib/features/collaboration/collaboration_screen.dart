@@ -16,7 +16,8 @@ part 'collaboration_dialogs.dart';
 part 'shared_plan_screen.dart';
 
 final collaborationClientProvider = Provider<CollaborationApi Function(Uri)>(
-  (ref) => (server) => CollaborationApi(server),
+  (ref) =>
+      (server) => CollaborationApi(server),
 );
 
 typedef _Shortcut = ({String token, String title, String name});
@@ -64,7 +65,10 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
 
   Future<void> _preview(Trip source) async {
     try {
-      final entries = await snapshotEntries(ref.read(repositoryProvider), source);
+      final entries = await snapshotEntries(
+        ref.read(repositoryProvider),
+        source,
+      );
       if (mounted) setState(() => _entries = entries);
     } catch (_) {
       if (mounted) setState(() => _loadFailed = true);
@@ -116,8 +120,8 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
     late final CollabSession session;
     try {
       if (savedToken != null || (source == null && _access)) {
-        final token = savedToken ??
-            CollaborationApi.parseAccess(_address.text).token;
+        final token =
+            savedToken ?? CollaborationApi.parseAccess(_address.text).token;
         session = CollabSession(token: token, state: (await api.fetch(token))!);
       } else if (source != null) {
         final entries = _entries!;
