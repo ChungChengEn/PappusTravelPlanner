@@ -13,6 +13,8 @@
 
 ## 在 Mac 上先用兩個瀏覽器測試
 
+若已下載這個分支的 GitHub Actions 建置產物 `pappus-shared-web`，解壓縮後在含 index.html 的目錄執行 `python3 -m http.server 7357 --bind 127.0.0.1` 即可取代第二個終端機的 Flutter 建置步驟。第一個終端機仍需啟動下方共編服務。網頁測試版使用獨立的瀏覽器資料庫。
+
 需要 Python 3.11 以上和專案要求的 Flutter SDK。兩個終端機都從此分支根目錄開始。第一個終端機執行下列指令。建立金鑰只供主揪使用，請私下保存，正式環境應從伺服器的秘密管理工具載入。
 
 ```bash
@@ -49,6 +51,7 @@ flutter run -d web-server --web-hostname=127.0.0.1 --web-port=7357
 
 ```bash
 python3 -B -m unittest discover -s server -v
+dart run tool/check_collaboration.dart
 flutter analyze
 TZ=Europe/Berlin flutter test test/collaboration_api_test.dart test/plan_snapshot_test.dart test/collaboration_screen_test.dart test/trip_flow_test.dart
 ```

@@ -21,10 +21,24 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: Exercise two live Dart clients on loopback
+        run: dart run tool/check_collaboration.dart
+      - name: Verify Dart formatting
+        run: |
+          dart format lib/features/collaboration lib/features/trips/presentation/trip_{list,detail}_screen.dart test/{collaboration_api,collaboration_screen,plan_snapshot}_test.dart tool/check_collaboration.dart
+          git diff -- '*.dart'
       - name: Check client and trip screens
-        run: flutter analyze --no-fatal-infos lib/features/collaboration lib/features/trips/presentation test/collaboration_api_test.dart test/collaboration_screen_test.dart test/plan_snapshot_test.dart
+        run: flutter analyze --no-fatal-infos tool/check_collaboration.dart lib/features/collaboration lib/features/trips/presentation test/collaboration_api_test.dart test/collaboration_screen_test.dart test/plan_snapshot_test.dart
       - name: Test collaboration and existing trip navigation
         if: success() || failure()
         env:
           TZ: Europe/Berlin
         run: flutter test test/collaboration_api_test.dart test/plan_snapshot_test.dart test/collaboration_screen_test.dart test/trip_flow_test.dart
+      - name: Build a separate web client
+        run: flutter build web --release --no-web-resources-cdn --dart-define=PAPPUS_SIDE_BY_SIDE=true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pappus-shared-web
+          path: build/web/
+          retention-days: 7
+          if-no-files-found: error

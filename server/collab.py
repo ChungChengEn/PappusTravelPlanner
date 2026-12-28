@@ -294,7 +294,7 @@ def main():
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as http:
         http.store = Store(args.db, key)
         http.origins = {s.strip() for s in os.getenv("PAPPUS_ORIGINS", "").split(",") if s.strip()}
-        print(f"Pappus listening at http://127.0.0.1:{args.port}")
+        print(f"Pappus listening at http://127.0.0.1:{http.server_port}", flush=True)
         http.serve_forever()
 
 
