@@ -12,8 +12,9 @@
 
 Plan a trip day by day — where you go, how you get there, and what it costs, broken down by
 category and by person — and keep the whole database in **one portable SQLite file that belongs to
-you**. No account, no server, nothing uploaded. The app works with the network switched
-off; the exceptions are an optional connection search that looks up real timetables and
+you**. No account or server is required for local planning. This fork adds an optional
+[self-hosted shared itinerary](docs/design/collaboration.md). Only the stops you approve
+are sent to your server. Other online features include a connection search that looks up real timetables and
 writes the answer into your local plan, the route planner, which asks online servers for
 the way between the points you set and, for a ski day or a straight line, for pistes, lifts
 and heights, and the map, whose background tiles are fetched while you look at them.
@@ -119,7 +120,7 @@ For macOS and iOS, which have no release builds, or to build any of the four you
 
 ## Your data
 
-Everything lives in a single SQLite file — a standard database, not a proprietary
+The local trip library lives in a single SQLite file — a standard database, not a proprietary
 container, so you can copy it between devices and platforms and open it with any tool that
 reads SQLite. Under **Settings → Database**:
 
@@ -135,6 +136,14 @@ screen: it writes a `.tpt` bundle the recipient imports from the trips overview.
 a `.tpt` file shared to — or opened with — Pappus goes straight into the import flow. The
 same button offers **Export as PDF** and **Export to calendar**; both are one-way views of
 the plan, and only the `.tpt` bundle can be imported back.
+
+### Shared trips in this fork
+
+Build this branch and run the [optional collaboration service](docs/design/collaboration.md).
+In a trip menu, choose **Start a shared plan** and review the stops. **Shared trips** in the
+overview accepts a one-time invite or your own private access link. Shared edits stay in
+that workspace. **Save a local copy** creates a separate trip. No credentials go in a
+database export. The upstream release downloads do not include this feature.
 
 ## Data sources and the routing service
 

@@ -78,6 +78,7 @@ the obvious change was once made and turned out wrong.
 | [`itinerary.md`](docs/design/itinerary.md) | `ItineraryItems`, groups, decisions, day blocks, drag/move/copy, the clipboard, "you are here", planned/actual times, `endDayOffset`, transport modes |
 | [`transport-search.md`](docs/design/transport-search.md) | the connection search, import, re-routing (`replaceJourney`), lookups, stopovers, the journey screen and its map, estimated vehicle positions, the Transitous usage policy |
 | [`costs.md`](docs/design/costs.md) | currencies and rates, totals, `computeTripStats`, settlements, reimbursements, invitations |
+| [`collaboration.md`](docs/design/collaboration.md) | opt-in live plans, invitations, roles, and local copies |
 | [`sharing.md`](docs/design/sharing.md) | `TripBundle` / `.tpt` versions, PDF, `.ics`, `.gpx` |
 | [`route-planner.md`](docs/design/route-planner.md) | the tour planner: `RouteEngine` and BRouter, `Tour`, runs and legs, `tourToItems` |
 | [`map.md`](docs/design/map.md) | both maps, pins and clusters, the point picker, device location, `PositionFeed`, track recording, basemaps |

@@ -1,0 +1,267 @@
+import 'dart:convert';
+
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show GlobalCupertinoLocalizations;
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:travelplanner/core/providers.dart';
+import 'package:travelplanner/data/database/app_database.dart';
+import 'package:travelplanner/data/database/tables.dart';
+import 'package:travelplanner/data/repositories/trip_repository.dart';
+import 'package:travelplanner/features/collaboration/collaboration_api.dart';
+import 'package:travelplanner/features/collaboration/collaboration_screen.dart';
+import 'package:travelplanner/features/collaboration/labels.dart';
+import 'package:travelplanner/l10n/app_localizations.dart';
+
+final _trip = Trip(
+  id: 1,
+  title: 'Taipei',
+  destination: '',
+  startDate: null,
+  endDate: null,
+  notes: 'Private booking',
+  kind: TripKind.trip,
+  colorValue: 0xFF00695C,
+  coverHidden: false,
+  photosCollapsed: false,
+  createdAt: DateTime(2026),
+);
+
+// Only the three snapshot reads should run. No Drift streams or network.
+class _Repository extends Fake implements TripRepository {
+  _Repository(this.failPreview);
+
+  final bool failPreview;
+
+  @override
+  Future<List<ItineraryItem>> itemsFor(int tripId) async {
+    if (failPreview) throw StateError('Unavailable');
+    return [
+      ItineraryItem(
+        id: 2,
+        tripId: tripId,
+        date: DateTime(2026, 3, 28),
+        kind: ItemKind.place,
+        title: 'Museum',
+        location: 'Zhongzheng',
+        startMinutes: 605,
+        notes: 'Private PIN',
+        sortOrder: 0,
+        endDayOffset: 0,
+        chordDisplay: TrackDisplay.auto,
+      ),
+    ];
+  }
+
+  @override
+  Future<Map<int, AlternativeSet>> alternativeSetsFor(int tripId) async => {};
+
+  @override
+  Future<Map<int, List<Alternative>>> alternativeBranchesFor(
+    int tripId,
+  ) async => {};
+}
+
+Future<void> _pump(
+  WidgetTester tester, {
+  Trip? source,
+  bool failPreview = false,
+  MockClientHandler? respond,
+}) async {
+  tester.view.physicalSize = const Size(800, 1200);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        repositoryProvider.overrideWithValue(_Repository(failPreview)),
+        collaborationClientProvider.overrideWithValue((server) {
+          if (respond == null) fail('Unexpected HTTP');
+          return CollaborationApi(server, client: MockClient(respond));
+        }),
+      ],
+      child: MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: CollaborationScreen(source: source),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Map<String, Object> _room(int rev) => {
+  'id': 'room',
+  'title': 'Taipei',
+  'me': 'guest',
+  'rev': rev,
+  'members': [
+    {'id': 'host', 'name': 'Alex', 'role': 'owner'},
+    {'id': 'guest', 'name': 'Sam', 'role': rev == 1 ? 'viewer' : 'editor'},
+  ],
+  'items': [
+    {
+      'id': 'stop',
+      'title': rev == 3 ? 'Park' : 'Museum',
+      'day': 1,
+      'time': '10:00',
+      'location': '',
+    },
+  ],
+};
+
+void main() {
+  final labels = lookupAppLocalizations(const Locale('zh'));
+  const origin = 'https://trips.example.org';
+  final token = 'a' * 43;
+
+  testWidgets('joining shows the host and requires a name', (tester) async {
+    await _pump(tester);
+    final address = find.byType(TextField).first;
+    expect(tester.widget<TextField>(address).obscureText, isTrue);
+    await tester.enterText(address, '$origin/#pappus-invite=$token');
+    await tester.pump();
+    expect(find.text(origin), findsOneWidget);
+    expect(find.text(labels.joinPlan), findsOneWidget);
+    await tester.tap(find.byType(FilledButton));
+    await tester.pump();
+    expect(find.text(labels.invalidLink), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+  });
+
+  testWidgets('a private link restores an existing identity', (tester) async {
+    await _pump(tester);
+    final address = find.byType(TextField).first;
+    expect(find.byType(TextField), findsNWidgets(2));
+    await tester.enterText(address, '$origin/#pappus-access=$token');
+    await tester.pump();
+    expect(find.text(origin), findsOneWidget);
+    expect(find.text(labels.resumePlan), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+  });
+
+  testWidgets('preview excludes a stop and hides notes', (tester) async {
+    final requests = <Object?>[];
+    await _pump(
+      tester,
+      source: _trip,
+      respond: (request) async {
+        requests.add(jsonDecode(request.body));
+        return http.Response('{}', 401);
+      },
+    );
+    expect(find.text(_trip.title), findsOneWidget);
+    expect(find.textContaining('10:05 · Zhongzheng'), findsOneWidget);
+    expect(find.textContaining('Private'), findsNothing);
+    final row = find.byType(CheckboxListTile);
+    expect(tester.widget<CheckboxListTile>(row).value, isTrue);
+    await tester.tap(find.text('Museum'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<CheckboxListTile>(row).value, isFalse);
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.first, origin);
+    await tester.pump();
+    await tester.enterText(fields.at(1), 'Sam');
+    await tester.enterText(fields.last, 'k' * 24);
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    expect(requests, [
+      {'name': 'Sam', 'title': 'Taipei', 'items': []},
+    ]);
+    expect(find.text(labels.badKey), findsOneWidget);
+    expect(tester.widget<CheckboxListTile>(row).value, isFalse);
+  });
+
+  testWidgets('a failed preview cannot be published', (tester) async {
+    await _pump(tester, source: _trip, failPreview: true);
+    expect(find.text(labels.invalidFields), findsOneWidget);
+    final submit = tester.widget<FilledButton>(find.byType(FilledButton));
+    expect(submit.onPressed, isNull);
+  });
+
+  testWidgets('promoted editor retains a conflicting draft', (tester) async {
+    var rev = 1;
+    final changes = <Object?>[];
+    var reads = 0;
+    await _pump(
+      tester,
+      respond: (request) async {
+        switch (request.url.path) {
+          case '/v1/join':
+            final session = {'token': 'b' * 43, 'state': _room(rev)};
+            return http.Response(jsonEncode(session), 200);
+          case '/v1/state':
+            reads++;
+            if (request.url.queryParameters['since'] == '$rev') {
+              return http.Response('', 204);
+            }
+            return http.Response(jsonEncode(_room(rev)), 200);
+          case '/v1/change':
+            changes.add(jsonDecode(request.body));
+            rev = 3; // Another editor changed the same stop.
+            return http.Response('{}', 409);
+          default:
+            fail('Unexpected endpoint');
+        }
+      },
+    );
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.first, '$origin/#pappus-invite=$token');
+    await tester.pump();
+    await tester.enterText(fields.last, 'Sam');
+    await tester.tap(find.text(labels.joinPlan));
+    await tester.pumpAndSettle();
+    expect(find.text(labels.accessTitle), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextButton),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final row = find.widgetWithText(ListTile, 'Museum');
+    expect(tester.widget<ListTile>(row).onTap, isNull);
+    expect(find.text(labels.addPlace), findsNothing);
+    rev = 2;
+    await tester.tap(find.byTooltip(labels.connectionRetry));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListTile>(row).onTap, isNotNull);
+    expect(find.text(labels.addPlace), findsOneWidget);
+
+    await tester.tap(find.text('Museum'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'Gallery');
+    await tester.tap(find.text(labels.save));
+    await tester.pumpAndSettle();
+    expect(changes, [
+      {
+        'rev': 2,
+        'op': 'edit',
+        'id': 'stop',
+        'item': {'title': 'Gallery', 'day': 1, 'time': '10:00', 'location': ''},
+      },
+    ]);
+    expect(find.text('Park'), findsOneWidget);
+    expect(find.textContaining(labels.liveConflict), findsOneWidget);
+    expect(find.text(labels.draftLabel), findsOneWidget);
+    final draft = tester.widget<SelectableText>(find.byType(SelectableText));
+    expect(draft.data, contains('Gallery'));
+
+    final beforeDispose = reads;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 8));
+    expect(reads, beforeDispose);
+  });
+}

@@ -8,6 +8,8 @@ import '../../../core/format/money_format.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../data/database/app_database.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../collaboration/collaboration_screen.dart';
+import '../../collaboration/labels.dart';
 import '../../costs/application/currency_providers.dart';
 import '../../sharing/presentation/trip_import.dart';
 import '../../transport_search/presentation/connection_search_sheet.dart';
@@ -27,7 +29,7 @@ import '../widgets/trip_card.dart';
 
 /// Actions folded into the overview app bar's overflow menu to keep the title
 /// from being crowded out on narrow screens.
-enum _OverflowAction { connections, routines, stats, import, settings }
+enum _OverflowAction { connections, routines, stats, shared, import, settings }
 
 /// What the overview's "+" offers: a trip, a routine, or a trip made from one.
 enum _NewAction { trip, routine, fromRoutine }
@@ -250,6 +252,8 @@ class _TripListScreenState extends ConsumerState<TripListScreen> {
         context.push('/routines');
       case _OverflowAction.stats:
         context.push('/stats');
+      case _OverflowAction.shared:
+        openCollaboration(context);
       case _OverflowAction.import:
         pickAndImportTrip(context, ref);
       case _OverflowAction.settings:
@@ -301,10 +305,11 @@ class _TripListScreenState extends ConsumerState<TripListScreen> {
       ),
       (_OverflowAction.routines, Icons.repeat, l10n.routinesTitle),
       (_OverflowAction.stats, Icons.bar_chart, l10n.statsAllTripsOpen),
+      (_OverflowAction.shared, Icons.groups_outlined, l10n.sharedTrips),
       (_OverflowAction.import, Icons.file_download_outlined, l10n.importTrip),
       (_OverflowAction.settings, Icons.settings_outlined, l10n.settingsTitle),
     ];
-    // Seven icons crowd the title off a phone's app bar but fit comfortably on
+    // Nine icons crowd the title off a phone's app bar but fit comfortably on
     // a tablet or desktop window.
     final wide = MediaQuery.sizeOf(context).width >= _wideAppBarBreakpoint;
 

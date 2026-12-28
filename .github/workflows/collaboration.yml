@@ -1,0 +1,30 @@
+name: Shared trips checks
+on:
+  push:
+    branches: [feature/trip-collaboration]
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check coordination service
+        run: python3 -B -m unittest discover -s server -v
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.x'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Check client and trip screens
+        run: flutter analyze --no-fatal-infos lib/features/collaboration lib/features/trips/presentation test/collaboration_api_test.dart test/collaboration_screen_test.dart test/plan_snapshot_test.dart
+      - name: Test collaboration and existing trip navigation
+        if: success() || failure()
+        env:
+          TZ: Europe/Berlin
+        run: flutter test test/collaboration_api_test.dart test/plan_snapshot_test.dart test/collaboration_screen_test.dart test/trip_flow_test.dart

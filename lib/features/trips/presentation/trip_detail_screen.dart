@@ -26,6 +26,8 @@ import '../../route_planner/data/saved_tour.dart';
 import '../../attachments/widgets/trip_attachments_section.dart';
 import '../../attachments/widgets/trip_photo_strip.dart';
 import '../../checklist/presentation/trip_checklists_section.dart';
+import '../../collaboration/collaboration_screen.dart';
+import '../../collaboration/labels.dart';
 import '../../costs/application/cost_display_provider.dart';
 import '../../costs/application/cost_providers.dart';
 import '../../costs/application/currency_providers.dart';
@@ -61,6 +63,7 @@ enum _TripAction {
   importTrack,
   duplicate,
   duplicateReversed,
+  collaborate,
   share,
   pdf,
   ics,
@@ -685,6 +688,9 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                   if (trip != null) _duplicate(context, ref, trip);
                 case _TripAction.duplicateReversed:
                   _duplicateReversed(context, ref, title);
+                case _TripAction.collaborate:
+                  final source = tripAsync.value;
+                  if (source != null) openCollaboration(context, source: source);
                 case _TripAction.share:
                   _shareTrip(context, ref, title);
                 case _TripAction.pdf:
@@ -715,6 +721,12 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                 Icons.timeline,
                 l10n.trackImport,
               ),
+              if (!isRoutine && tripAsync.value != null)
+                _menuItem(
+                  _TripAction.collaborate,
+                  Icons.group_add_outlined,
+                  l10n.shareLive,
+                ),
               _menuItem(_TripAction.share, Icons.ios_share, l10n.shareTrip),
               // A routine has no dates, so neither paper nor a calendar can
               // hold it.

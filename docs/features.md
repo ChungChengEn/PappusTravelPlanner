@@ -213,9 +213,10 @@ side effect of swiping — an option's money counts toward the trip only while i
 and no gesture should move a budget by accident. Every option's price stays visible side by
 side under the card, which is the comparison a pager otherwise hides.
 
-Only the **chosen** option counts toward the trip's totals, its expense split, the PDF,
-the calendar export, and the shared bundle. An option you considered and dropped never
-inflates the budget and never leaves the app. Afterwards you either choose what you
+Only the **chosen** option counts toward totals and the expense split. The calendar and
+the [shared plan preview](design/collaboration.md) use active stops. The PDF can mention
+other options by name. A .tpt file retains **all** options, prices and attachments.
+Afterwards you either choose what you
 actually did, or clear the decision away with **Keep only this option**.
 
 ### Planned versus what happened

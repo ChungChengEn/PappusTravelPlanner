@@ -58,6 +58,7 @@ dependencies:
   # how the side-by-side CI build knows it is one.
   ffi: ^2.2.0
   share_plus: ^13.3.1
+  qr: ^3.0.3 # Already resolved through pdf. Render invites locally.
 
   intl: ^0.20.2
   home_widget: ^0.11.0 # Android home-screen widget

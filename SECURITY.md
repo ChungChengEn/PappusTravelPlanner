@@ -134,7 +134,7 @@ point the app at any `.sqlite` a file picker hands back, and the app writes to
 it. The header check (`kApplicationId`) is a sanity check, not a security
 boundary.
 
-**It parses replies from six network services.** The connection search talks to
+**Network services.** Alongside optional shared trips (below), there are six existing integrations. The connection search talks to
 `https://api.transitous.org` (`lib/features/transport_search/data/motis_client.dart`),
 or instead to a MOTIS server you set in its settings,
 the route planner to `https://brouter.de` (`lib/features/route_planner/data/brouter_client.dart`),
@@ -247,8 +247,20 @@ camera wrote is gone, but where it was taken is a column of the row, shown in
 the attachment's sheet and clearable there. The PDF prints pictures only when
 that section is ticked, and it is off until someone ticks it.
 
-**There are no accounts and no server of ours.** Nothing to authenticate to,
-nothing held anywhere but on your device.
+**Shared trips are opt-in.** No service is configured by default. Creating a shared
+plan sends its title, display name and selected day numbers, titles, planned start times
+and place text to the server you choose. Joining sends a display name. Members see the
+plan and roster. The operator can read these, network addresses and credentials in transit
+at the TLS endpoint. There is no end-to-end encryption. The server stores itinerary data
+in SQLite and hashes the bearer credentials. Use a trusted HTTPS origin. Plain HTTP is
+limited to loopback for development. Only open invitations from trusted organizers.
+
+Invites work once for 24 hours. A private access link grants ongoing access as that
+member, including the owner's authority where applicable. Save it like a password.
+The app keeps session credentials in memory. Explicit copying places a link on the
+system clipboard, which may sync or retain history. QR scans may leave a link in browser
+history. Removing a member stops future authorized requests. It cannot erase saved copies.
+For hosting and retention details see [Shared trips](docs/design/collaboration.md).
 
 **The connection search tells Transitous what it must.** A place query, a date,
 and a time go to the routing service, or to the MOTIS server set in the settings

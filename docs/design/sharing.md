@@ -5,9 +5,9 @@ Design notes moved out of [`AGENTS.md`](../../AGENTS.md) so they are read when t
 - **A trip leaves the app in four shapes, all built from one `TripBundle`** (`features/sharing/`,
   all pure so they test without a database): the `.tpt` bundle itself — the only *lossless*,
   round-tripping one, and the only one with an importer — plus three one-way views,
-  `trip_pdf.dart`, `trip_ics.dart` and `trip_gpx.dart`. All four read the plan the same way the
-  timeline does: only *live* entries
-  (loose ones and the chosen option of each decision), so the road not taken never leaves either.
+  `trip_pdf.dart`, `trip_ics.dart` and `trip_gpx.dart`. The bundle includes alternatives, their prices
+  and attachments. [Shared plans](collaboration.md) instead take an explicit selection of
+  active stops. A shared plan never uses the full bundle as its network payload.
   The `.ics` export leans on the fact that the app stores **no timezone at all** — a day plus
   minutes since midnight — which is exactly iCalendar's *floating* time (`DTSTART` with neither a
   `Z` nor a `TZID`), so nothing is converted and nothing can be converted wrongly. What a calendar

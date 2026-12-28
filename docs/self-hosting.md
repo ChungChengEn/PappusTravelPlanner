@@ -3,7 +3,8 @@
 Every release has a `pappus-<version>-web.zip` on the
 [Releases page](https://github.com/Calyptra-Software/PappusTravelPlanner/releases): the app as
 static files. Any web server that serves files can host it. Nothing runs on the server, and
-the trips stay in each visitor's browser.
+the local trips stay in each visitor's browser. The optional [shared plan service](design/collaboration.md)
+runs separately and only receives explicitly shared data.
 
 ## Trying it locally
 
