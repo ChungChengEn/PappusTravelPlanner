@@ -42,7 +42,10 @@ Future<PlanPreview> previewPlan(TripRepository repository, Trip trip) async {
     if (day != null) (byDay[day] ??= []).add(item);
   }
   if (byDay.isEmpty) {
-    return (anchor: normalizeDay(trip.startDate ?? DateTime.now()), stops: <SelectedStop>[]);
+    return (
+      anchor: normalizeDay(trip.startDate ?? DateTime.now()),
+      stops: <SelectedStop>[],
+    );
   }
 
   final days = byDay.keys.toList()..sort();

@@ -32,7 +32,9 @@ class Room {
   factory Room.fromJson(Map<String, dynamic> json) {
     final server = CollaborationApi.parseServer(json['server'] as String);
     final token = json['token'] as String;
-    final access = CollaborationApi.parseAccess('${server.origin}/#pappus-access=$token');
+    final access = CollaborationApi.parseAccess(
+      '${server.origin}/#pappus-access=$token',
+    );
     return Room(
       (server, json['room'] as String, json['member'] as String),
       access.token,
@@ -54,11 +56,12 @@ class RoomList {
       rooms.values.where((r) => r.binding?.matches(trip) == true).firstOrNull;
 }
 
-final roomBookProvider = AsyncNotifierProvider<RoomBook, RoomList>(RoomBook.new);
+final roomBookProvider = AsyncNotifierProvider<RoomBook, RoomList>(
+  RoomBook.new,
+);
 
 /// Load shortcuts locally. Only opening one makes an authenticated request.
 class RoomBook extends AsyncNotifier<RoomList> {
-  Future<void> _pending = Future.value();
   bool _readable = false;
 
   @override
@@ -83,7 +86,7 @@ class RoomBook extends AsyncNotifier<RoomList> {
 
   Future<void> forget(RoomId id) => _replace(id, null);
 
-  Future<void> _replace(RoomId id, Room? value) {
+  Future<void> _replace(RoomId id, Room? value) async {
     final scope = ref.read(activeDbPathProvider);
     final store = ref.read(sessionStoreProvider);
     final rooms = {...state.requireValue.rooms};
@@ -94,16 +97,31 @@ class RoomBook extends AsyncNotifier<RoomList> {
     }
     final next = RoomList(rooms, warning: !_readable);
     state = AsyncData(next);
-    if (!_readable) return Future.value();
-    // Finish writes in order even when a second route opens while saving.
-    return _pending = _pending.then((_) async {
-      try {
-        await store.write(scope, [for (final r in rooms.values) r.toJson()]);
-      } catch (_) {
-        if (ref.mounted && identical(state.value, next)) {
-          state = AsyncData(RoomList(rooms, warning: true));
-        }
+    if (!_readable) return;
+    // SessionStore orders reads and writes together across database changes.
+    try {
+      await store.write(scope, [for (final r in rooms.values) r.toJson()]);
+    } catch (_) {
+      if (ref.mounted && identical(state.value, next)) {
+        state = AsyncData(RoomList(rooms, warning: true));
       }
-    });
+    }
+  }
+
+  /// Persist the new mapping inside the SQLite transaction. Keep the previous
+  /// mapping when the keyring or tab storage refuses the write.
+  Future<void> saveBinding(Room current, Room next) async {
+    final previous = state.requireValue;
+    if (!_readable || !identical(previous.rooms[current.id], current)) {
+      throw const SessionStoreException();
+    }
+    await remember(next);
+    if (!ref.mounted || !identical(state.value?.rooms[current.id], next)) {
+      throw const SessionStoreException();
+    }
+    if (state.requireValue.warning) {
+      state = AsyncData(RoomList(previous.rooms, warning: true));
+      throw const SessionStoreException();
+    }
   }
 }

@@ -15,8 +15,7 @@ class SessionStoreException implements Exception {
 /// One snapshot per database. The caller keeps its live shortcuts in memory
 /// even when the device keyring or browser storage is unavailable.
 class SessionStore {
-  SessionStore({SessionBackend backend = const SessionBackend()})
-    : _backend = backend;
+  SessionStore([this._backend = const SessionBackend()]);
 
   final SessionBackend _backend;
   final _unreadable = <String>{};

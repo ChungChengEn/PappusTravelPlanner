@@ -79,22 +79,16 @@ void main() {
   });
   tearDown(() => db.close());
 
-  PlanBinding link() => PlanBinding.create(
-    trip,
-    anchor,
-    [(localId: museum, entry: stop)],
-    _plan(1, [stop]),
-  );
+  PlanBinding link() => PlanBinding.create(trip, anchor, [
+    (localId: museum, entry: stop),
+  ], _plan(1, [stop]));
 
   test('restored binding updates selected fields and appends once', () async {
     final hidden = await add('Hidden', 1);
     final entries = await previewPlan(repo, trip);
-    final binding = PlanBinding.create(
-      trip,
-      entries.anchor,
-      [entries.stops.first],
-      _plan(1, [stop]),
-    );
+    final binding = PlanBinding.create(trip, entries.anchor, [
+      entries.stops.first,
+    ], _plan(1, [stop]));
     final wire = jsonEncode(binding.toJson());
     expect(wire, isNot(contains('Hidden')));
     expect(wire, isNot(contains('Private booking')));
@@ -125,14 +119,20 @@ void main() {
     expect((next.changed, next.skipped), (1, 1));
     expect(next.binding.localIdFor('m'), isNull);
     final after = await repo.itemsFor(trip.id);
-    expect(after.first.id, museum); // Remote removal never deletes the local row.
+    expect(
+      after.first.id,
+      museum,
+    ); // Remote removal never deletes the local row.
     expect(after.last.id, restored.localIdFor('t'));
     expect(after.last.sortOrder, 1);
   });
 
   test('checks IDs and revisions and rolls back a failed insert', () async {
     final selection = [(localId: museum, entry: stop)];
-    for (final bad in [_plan(1, []), _plan(1, [updated])]) {
+    for (final bad in [
+      _plan(1, []),
+      _plan(1, [updated]),
+    ]) {
       expect(
         () => PlanBinding.create(trip, anchor, selection, bad),
         throwsFormatException,
@@ -160,6 +160,21 @@ void main() {
     expect((await repo.itemsFor(trip.id)).single.title, 'Gallery');
   });
 
+  test('storage failure rolls back additions before retry', () async {
+    final original = link();
+    final plan = _plan(2, [updated, tea]);
+    await expectLater(
+      original.apply(repo, plan, beforeCommit: (binding) async {
+        expect(binding.localIdFor('t'), isNotNull);
+        throw StateError('Device storage unavailable');
+      }),
+      throwsStateError,
+    );
+    expect((await repo.itemsFor(trip.id)).single.title, 'Museum');
+    await original.apply(repo, plan);
+    expect((await repo.itemsFor(trip.id)).map((e) => e.title), ['Gallery', 'Tea']);
+  });
+
   test('protects local changes until both sides agree', () async {
     final binding = link();
     final item = (await repo.itemsFor(trip.id)).single;
@@ -178,26 +193,30 @@ void main() {
     expect(await repo.itemsFor(trip.id), isEmpty);
   });
 
-  test('groups, decisions and transport are never rewritten as places', () async {
-    final park = await add('Park', 1);
-    final option = await add('Option', 2);
-    await add('Train', 3, kind: ItemKind.transport);
-    final selected = (await previewPlan(repo, trip)).stops;
-    final initial = _plan(1, [
-      for (final s in selected)
-        PlanEntry.fromJson({'id': 's${s.localId}', ...s.entry.toJson()}),
-    ]);
-    final binding = PlanBinding.create(trip, anchor, selected, initial);
-    await repo.groupItems(museum, park);
-    await repo.createAlternativeSetFromItem(option);
-    final before = await repo.itemsFor(trip.id);
-    final remote = _plan(2, [
-      for (final e in initial.items) PlanEntry(id: e.id, title: 'Edit', day: 1),
-    ]);
-    final result = await binding.apply(repo, remote);
-    expect((result.changed, result.skipped), (0, 4));
-    expect(await repo.itemsFor(trip.id), before);
-  });
+  test(
+    'groups, decisions and transport are never rewritten as places',
+    () async {
+      final park = await add('Park', 1);
+      final option = await add('Option', 2);
+      await add('Train', 3, kind: ItemKind.transport);
+      final selected = (await previewPlan(repo, trip)).stops;
+      final initial = _plan(1, [
+        for (final s in selected)
+          PlanEntry.fromJson({'id': 's${s.localId}', ...s.entry.toJson()}),
+      ]);
+      final binding = PlanBinding.create(trip, anchor, selected, initial);
+      await repo.groupItems(museum, park);
+      await repo.createAlternativeSetFromItem(option);
+      final before = await repo.itemsFor(trip.id);
+      final remote = _plan(2, [
+        for (final e in initial.items)
+          PlanEntry(id: e.id, title: 'Edit', day: 1),
+      ]);
+      final result = await binding.apply(repo, remote);
+      expect((result.changed, result.skipped), (0, 4));
+      expect(await repo.itemsFor(trip.id), before);
+    },
+  );
 
   test('preserves actual times and the local planned end', () async {
     final item = (await repo.itemsFor(trip.id)).single;

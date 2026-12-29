@@ -115,8 +115,9 @@ class PlanBinding {
   /// An absent remote ID retires its mapping without deleting the local entry.
   Future<({PlanBinding binding, int changed, int skipped})> apply(
     TripRepository repository,
-    SharedPlan plan,
-  ) => repository.transaction(() async {
+    SharedPlan plan, {
+    Future<void> Function(PlanBinding binding)? beforeCommit,
+  }) => repository.transaction(() async {
     final trip = await repository.findTrip(tripId);
     if (trip == null ||
         !matches(trip) ||
@@ -195,15 +196,15 @@ class PlanBinding {
         final moving = remote.day != current.day;
         final hasActual =
             item.actualStartMinutes != null || item.actualEndMinutes != null;
-        if (!_same(current, previous.entry) ||
-            (moving && hasActual)) {
+        if (!_same(current, previous.entry) || (moving && hasActual)) {
           skipped++;
           continue;
         }
         // A missing local title can project as the location. Preserve that
         // distinction unless the location changes and needs its own title.
         final keepLocation = remote.location == current.location;
-        final keepTitle = remote.title == current.title &&
+        final keepTitle =
+            remote.title == current.title &&
             (keepLocation || (item.title?.trim().isNotEmpty ?? false));
         final updated = item.copyWith(
           date: moving ? date : item.date,
@@ -224,8 +225,11 @@ class PlanBinding {
       // A manually uploaded local edit may already equal the server value.
       next.last = (localId: item.id, entry: remote);
     }
+    final binding = PlanBinding._(tripId, _createdAt, anchor, planId, plan.rev, next);
+    // A failed credential-store write must also roll back new local rows.
+    if (beforeCommit != null) await beforeCommit(binding);
     return (
-      binding: PlanBinding._(tripId, _createdAt, anchor, planId, plan.rev, next),
+      binding: binding,
       changed: changed,
       skipped: skipped,
     );

@@ -32,9 +32,8 @@ void main() {
   late Directory directory;
   late SessionStore store;
 
-  SessionStore open() => SessionStore(
-    backend: SessionBackend(directory: () async => directory),
-  );
+  SessionStore open() =>
+      SessionStore(SessionBackend(directory: () async => directory));
 
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});

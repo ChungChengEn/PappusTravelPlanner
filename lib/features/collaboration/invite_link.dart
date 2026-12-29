@@ -38,6 +38,6 @@ void setInviteLinkHandler(ValueChanged<String>? onInvite) {
   _channel.setMessageHandler((raw) async {
     final invite = raw == null ? null : inviteFromDeepLink(raw);
     if (invite != null) onInvite(invite);
-    return null;
+    return '';
   });
 }

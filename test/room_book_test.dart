@@ -151,4 +151,26 @@ void main() {
     container.invalidate(roomBookProvider);
     expect((await load()).rooms.keys, unorderedEquals([host.id, guest.id]));
   });
+
+  test('failed mapping write keeps the original room for retry', () async {
+    await load();
+    await book().remember(host);
+    final next = Room(host.id, host.token, 'Updated', host.name, null);
+    store.failWrite = true;
+    await expectLater(
+      book().saveBinding(host, next),
+      throwsA(isA<SessionStoreException>()),
+    );
+    expect(current().rooms[host.id], same(host));
+    expect(current().warning, isTrue);
+    store.failWrite = false;
+    await book().saveBinding(host, next);
+    expect(current().rooms[host.id], same(next));
+    await book().forget(host.id);
+    await expectLater(
+      book().saveBinding(next, host),
+      throwsA(isA<SessionStoreException>()),
+    );
+    expect(current().rooms, isEmpty);
+  });
 }

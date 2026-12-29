@@ -112,7 +112,12 @@ class _QrPainter extends CustomPainter {
   bool shouldRepaint(_QrPainter oldDelegate) => image != oldDelegate.image;
 }
 
-Future<PlanEntry?> _editStop(BuildContext context, PlanEntry? old, {PlanEntry? compare, bool asNew = false}) {
+Future<PlanEntry?> _editStop(
+  BuildContext context,
+  PlanEntry? old, {
+  PlanEntry? compare,
+  bool asNew = false,
+}) {
   final l = AppLocalizations.of(context);
   final form = GlobalKey<FormState>();
   var title = old?.title ?? '';
@@ -129,7 +134,10 @@ Future<PlanEntry?> _editStop(BuildContext context, PlanEntry? old, {PlanEntry? c
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (compare != null) Text('${l.currentStop} · ${compare.title} · ${_details(l, compare)}'),
+            if (compare != null)
+              Text(
+                '${l.currentStop} · ${compare.title} · ${_details(l, compare)}',
+              ),
             if (asNew) Text(l.newStopWarning),
             TextFormField(
               initialValue: title,

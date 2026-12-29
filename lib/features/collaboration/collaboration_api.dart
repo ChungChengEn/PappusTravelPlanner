@@ -113,7 +113,9 @@ class SharedPlan {
     final at = edit == null ? null : DateTime.tryParse(edit['at'] as String);
     if (edit != null && (at == null || !at.isUtc)) _invalid();
     return SharedPlan(
-      lastEdit: edit == null ? null : (name: _text(edit['name'], max: 80), at: at!),
+      lastEdit: edit == null
+          ? null
+          : (name: _text(edit['name'], max: 80), at: at!),
       id: _text(json['id']),
       title: title,
       rev: rev,
@@ -243,7 +245,11 @@ class CollaborationApi {
   Future<String> invite(String token, String role) => _request(
     'invite',
     token,
-    (json) => inviteLink(json['token'] as String),
+    (json) {
+      final invite = _credential(json['token']);
+      if (invite == token) _invalid();
+      return inviteLink(invite);
+    },
     body: {'role': role},
   );
 

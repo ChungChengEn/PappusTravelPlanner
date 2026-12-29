@@ -151,6 +151,11 @@ void main() {
     expect(await api.change(_member, 3, {'op': 'leave'}), isNull);
   });
 
+  test('never displays an echoed member credential as an invitation', () async {
+    final api = _api((_) async => _json({'token': _member}));
+    await expectLater(api.invite(_member, 'editor'), _error(-1));
+  });
+
   test('rejects invalid credentials without sending a request', () async {
     final api = _api(
       (_) async => fail('Malformed credentials left the device'),

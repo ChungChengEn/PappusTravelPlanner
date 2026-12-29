@@ -37,10 +37,14 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
   bool _membersOpen = false;
   final _drafts = <String, PlanEntry>{};
   late Room _room = widget.room;
-  bool get _active => mounted && ref.read(activeDbPathProvider) == widget.scope;
+  bool get _active =>
+      mounted &&
+      ref.read(activeDbPathProvider) == widget.scope &&
+      ref.read(roomBookProvider).value?.rooms[_room.id]?.token == _token;
   Future<void> _forget() async {
     if (_active) await ref.read(roomBookProvider.notifier).forget(_room.id);
   }
+
   String? _notice;
 
   @override
@@ -85,7 +89,8 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
       final next = await _api.fetch(_token, since: rev);
       // A response that predates a successful write must not rewind the room.
       if (!_active || _lost || _writing || generation != _epoch) return;
-      if (next != null && (next.id != _plan.id || next.me != _plan.me || next.rev < rev)) {
+      if (next != null &&
+          (next.id != _plan.id || next.me != _plan.me || next.rev < rev)) {
         throw const CollaborationError(-1);
       }
       if (next != null && next.rev > rev) {
@@ -133,7 +138,9 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
       if (next == null) {
         _timer.cancel();
         await _forget();
-        if (mounted) Navigator.pop(context);
+        if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+          Navigator.pop(context);
+        }
         return;
       }
       if (next.id != _plan.id || next.me != _plan.me || next.rev < _plan.rev) {
@@ -173,7 +180,9 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
     setState(() => _writing = true);
     try {
       final link = await _api.invite(_token, role);
-      if (mounted) await _showLink(context, link, role: role);
+      if (mounted && _active && ModalRoute.of(context)?.isCurrent == true) {
+        await _showLink(context, link, role: role);
+      }
     } catch (error) {
       if (!mounted) return;
       if (error is CollaborationError && error.status == 401) {
@@ -192,8 +201,12 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
   Future<void> _edit({PlanEntry? old, PlanEntry? proposed}) async {
     final rev = _plan.rev;
     final draft = proposed ?? _drafts[old?.id ?? ''];
-    final entry = await _editStop(context, draft ?? old,
-      compare: draft == null ? null : old, asNew: old == null && draft != null);
+    final entry = await _editStop(
+      context,
+      draft ?? old,
+      compare: draft == null ? null : old,
+      asNew: old == null && draft != null,
+    );
     if (entry == null || !_active) return;
     if (draft != null && draft.id != entry.id) _drafts.remove(draft.id);
     await _change(rev, {
@@ -215,16 +228,25 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
     try {
       final trip = await repo.findTrip(binding.tripId);
       if (trip == null || !binding.matches(trip)) throw StateError('Unlinked');
-      final item = (await repo.itemsFor(trip.id)).firstWhere((e) => e.id == localId);
-      if (item.tripId != trip.id || item.kind != ItemKind.place ||
-          item.groupId != null || item.alternativeId != null) {
+      final item = (await repo.itemsFor(
+        trip.id,
+      )).firstWhere((e) => e.id == localId);
+      if (item.tripId != trip.id ||
+          item.kind != ItemKind.place ||
+          item.groupId != null ||
+          item.alternativeId != null) {
         throw StateError('Protected stop');
       }
       final day = daysBetween(binding.anchor, normalizeDay(item.date)) + 1;
       if (day < 1 || day > 3650) throw StateError('Outside plan');
       final row = projectStop(item, day);
-      proposed = PlanEntry(id: old.id, day: day, title: row.title,
-        time: row.time, location: row.location);
+      proposed = PlanEntry(
+        id: old.id,
+        day: day,
+        title: row.title,
+        time: row.time,
+        location: row.location,
+      );
     } catch (_) {
       if (mounted) setState(() => _notice = l.cannotSync);
       return;
@@ -238,7 +260,11 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
     final l = AppLocalizations.of(context);
     final plan = _plan;
     final binding = _room.binding!;
-    if (!await _confirm(context, l.applyWarning, l.applyToTrip) || !_active || _lost) return;
+    if (!await _confirm(context, l.applyWarning, l.applyToTrip) ||
+        !_active ||
+        _lost) {
+      return;
+    }
     if (plan.rev != _plan.rev || _offline) {
       setState(() => _notice = l.liveConflict);
       return;
@@ -246,11 +272,20 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
     _epoch++;
     setState(() => _writing = true);
     try {
-      final result = await binding.apply(ref.read(repositoryProvider), plan);
+      final book = ref.read(roomBookProvider.notifier);
+      late Room next;
+      final result = await binding.apply(
+        ref.read(repositoryProvider),
+        plan,
+        beforeCommit: (binding) async {
+          if (!_active) throw StateError('Trip closed');
+          next = _room.link(binding);
+          await book.saveBinding(_room, next);
+        },
+      );
       if (!_active) return;
-      _room = _room.link(result.binding);
-      await ref.read(roomBookProvider.notifier).remember(_room);
-      if (mounted) setState(() => _notice = l.applied(result.changed, result.skipped));
+      _room = next;
+      setState(() => _notice = l.applied(result.changed, result.skipped));
     } catch (_) {
       if (mounted) setState(() => _notice = l.cannotSync);
     } finally {
@@ -403,8 +438,12 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
                     }
                   },
                   itemBuilder: (_) => [
-                    if (_room.binding?.localIdFor(row.id) != null && !_drafts.containsKey(row.id))
-                      PopupMenuItem(value: 'publish', child: Text(l.useLocalStop)),
+                    if (_room.binding?.localIdFor(row.id) != null &&
+                        !_drafts.containsKey(row.id))
+                      PopupMenuItem(
+                        value: 'publish',
+                        child: Text(l.useLocalStop),
+                      ),
                     if (!first)
                       PopupMenuItem(value: 'up', child: Text(l.moveEarlier)),
                     if (!last)
@@ -421,17 +460,20 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final scope = ref.watch(activeDbPathProvider);
-    final warning = ref.watch(roomBookProvider).value?.warning == true;
-    if (_lost || scope != widget.scope) {
+    final book = ref.watch(roomBookProvider);
+    final warning = book.value?.warning == true;
+    if (_lost || scope != widget.scope || book.value?.rooms[_room.id]?.token != _token) {
       return Scaffold(
         appBar: AppBar(title: Text(l.sharedTrips)),
-        body: ListView(children: [
-          Text(l.accessEnded),
-          if (warning) Text(l.sessionWarning),
-          if (scope == widget.scope)
-            for (final draft in _drafts.values)
-              SelectableText('${draft.title} · ${_details(l, draft)}'),
-        ]),
+        body: ListView(
+          children: [
+            Text(l.accessEnded),
+            if (warning) Text(l.sessionWarning),
+            if (scope == widget.scope)
+              for (final draft in _drafts.values)
+                SelectableText('${draft.title} · ${_details(l, draft)}'),
+          ],
+        ),
       );
     }
     final owner = _plan.role == 'owner';
@@ -439,131 +481,139 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
     return PopScope(
       canPop: !_writing,
       child: Scaffold(
-      appBar: AppBar(
-        title: Text(_plan.title),
-        actions: [
-          IconButton(
-            tooltip: l.connectionRetry,
-            icon: const Icon(Icons.refresh),
-            onPressed: _writing ? null : _refresh,
-          ),
-          PopupMenuButton<String>(
-            enabled: !_writing,
-            onSelected: (action) {
-              switch (action) {
-                case 'link':
-                  _saveCopy(link: true);
-                case 'copy':
-                  _saveCopy();
-                case 'access':
-                  _access();
-                case 'exit':
-                  _exit();
-              }
-            },
-            itemBuilder: (_) => [
-              if (_room.binding == null)
-                PopupMenuItem(value: 'link', child: Text(l.linkTrip)),
-              PopupMenuItem(value: 'copy', child: Text(l.savePlan)),
-              PopupMenuItem(value: 'access', child: Text(l.accessTitle)),
-              PopupMenuItem(
-                value: 'exit',
-                enabled: !_offline,
-                child: Text(owner ? l.closePlan : l.leavePlan),
-              ),
-            ],
-          ),
-        ],
-      ),
-      floatingActionButton: editable
-          ? FloatingActionButton.extended(
-              onPressed: () => _edit(),
-              label: Text(l.addPlace),
-              icon: const Icon(Icons.add),
-            )
-          : null,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView.builder(
-              padding: const EdgeInsets.only(bottom: 96),
-              itemCount: _plan.items.length + 1,
-              itemBuilder: (context, i) {
-                if (i > 0) return _stop(i - 1, l);
-                final edit = _plan.lastEdit;
-                final at = edit?.at.toLocal();
-                final material = MaterialLocalizations.of(context);
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_writing) const LinearProgressIndicator(),
-                    if (warning) Text(l.sessionWarning),
-                    if (widget.linkFailed && _room.binding == null) Text(l.cannotSync),
-                    if (_room.binding != null)
-                      ListTile(
-                        leading: const Icon(Icons.download_outlined),
-                        title: Text(l.applyToTrip),
-                        onTap: _writing || _offline ? null : _apply,
-                      ),
-                    _members(l),
-                    if (owner)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: PopupMenuButton<String>(
-                          enabled: editable,
-                          onSelected: _invite,
-                          itemBuilder: (_) => [
-                            for (final role in ['viewer', 'editor'])
-                              PopupMenuItem(
-                                value: role,
-                                child: Text(l.roleLabel(role)),
-                              ),
-                          ],
-                          child: ListTile(
+        appBar: AppBar(
+          title: Text(_plan.title),
+          actions: [
+            IconButton(
+              tooltip: l.connectionRetry,
+              icon: const Icon(Icons.refresh),
+              onPressed: _writing ? null : _refresh,
+            ),
+            PopupMenuButton<String>(
+              enabled: !_writing,
+              onSelected: (action) {
+                switch (action) {
+                  case 'link':
+                    _saveCopy(link: true);
+                  case 'copy':
+                    _saveCopy();
+                  case 'access':
+                    _access();
+                  case 'exit':
+                    _exit();
+                }
+              },
+              itemBuilder: (_) => [
+                if (_room.binding == null)
+                  PopupMenuItem(value: 'link', child: Text(l.linkTrip)),
+                PopupMenuItem(value: 'copy', child: Text(l.savePlan)),
+                PopupMenuItem(value: 'access', child: Text(l.accessTitle)),
+                PopupMenuItem(
+                  value: 'exit',
+                  enabled: !_offline,
+                  child: Text(owner ? l.closePlan : l.leavePlan),
+                ),
+              ],
+            ),
+          ],
+        ),
+        floatingActionButton: editable
+            ? FloatingActionButton.extended(
+                onPressed: () => _edit(),
+                label: Text(l.addPlace),
+                icon: const Icon(Icons.add),
+              )
+            : null,
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: ListView.builder(
+                padding: const EdgeInsets.only(bottom: 96),
+                itemCount: _plan.items.length + 1,
+                itemBuilder: (context, i) {
+                  if (i > 0) return _stop(i - 1, l);
+                  final edit = _plan.lastEdit;
+                  final at = edit?.at.toLocal();
+                  final material = MaterialLocalizations.of(context);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_writing) const LinearProgressIndicator(),
+                      if (warning) Text(l.sessionWarning),
+                      if (widget.linkFailed && _room.binding == null)
+                        Text(l.cannotSync),
+                      if (_room.binding != null)
+                        ListTile(
+                          leading: const Icon(Icons.download_outlined),
+                          title: Text(l.applyToTrip),
+                          onTap: _writing || _offline ? null : _apply,
+                        ),
+                      _members(l),
+                      if (owner)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: PopupMenuButton<String>(
                             enabled: editable,
-                            leading: const Icon(Icons.person_add_outlined),
-                            title: Text(l.inviteMember),
+                            onSelected: _invite,
+                            itemBuilder: (_) => [
+                              for (final role in ['viewer', 'editor'])
+                                PopupMenuItem(
+                                  value: role,
+                                  child: Text(l.roleLabel(role)),
+                                ),
+                            ],
+                            child: ListTile(
+                              enabled: editable,
+                              leading: const Icon(Icons.person_add_outlined),
+                              title: Text(l.inviteMember),
+                            ),
                           ),
                         ),
-                      ),
-                    const Divider(),
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(
-                        _offline
-                            ? l.liveOffline
-                            : '${_notice ?? widget.server.host} · v${_plan.rev}',
-                      ),
-                    ),
-                    if (edit != null && at != null)
+                      const Divider(),
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Text('${l.lastEditor} · ${edit.name} · ${material.formatShortDate(at)} ${material.formatTimeOfDay(TimeOfDay.fromDateTime(at))}'),
-                      ),
-                    for (final draft in _drafts.values)
-                      ListTile(
-                        onTap: !editable ? null : () => _edit(
-                          old: _plan.items.where((e) => e.id == draft.id).firstOrNull,
-                          proposed: draft,
-                        ),
-                        title: Text(l.draftLabel),
-                        subtitle: SelectableText(
-                          '${draft.title} · ${_details(l, draft)}',
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.close),
-                          onPressed: () => setState(() => _drafts.remove(draft.id)),
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          _offline
+                              ? l.liveOffline
+                              : '${_notice ?? widget.server.host} · v${_plan.rev}',
                         ),
                       ),
-                    if (_plan.items.isEmpty) Center(child: Text(l.emptyPlan)),
-                  ],
-                );
-              },
+                      if (edit != null && at != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Text(
+                            '${l.lastEditor} · ${edit.name} · ${material.formatShortDate(at)} ${material.formatTimeOfDay(TimeOfDay.fromDateTime(at))}',
+                          ),
+                        ),
+                      for (final draft in _drafts.values)
+                        ListTile(
+                          onTap: !editable
+                              ? null
+                              : () => _edit(
+                                  old: _plan.items
+                                      .where((e) => e.id == draft.id)
+                                      .firstOrNull,
+                                  proposed: draft,
+                                ),
+                          title: Text(l.draftLabel),
+                          subtitle: SelectableText(
+                            '${draft.title} · ${_details(l, draft)}',
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.close),
+                            onPressed: () =>
+                                setState(() => _drafts.remove(draft.id)),
+                          ),
+                        ),
+                      if (_plan.items.isEmpty) Center(child: Text(l.emptyPlan)),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }

@@ -112,7 +112,11 @@ Future<void> _pump(
           GlobalCupertinoLocalizations.delegate,
         ],
         supportedLocales: AppLocalizations.supportedLocales,
-        home: CollaborationScreen(source: source, invite: invite, resume: resume),
+        home: CollaborationScreen(
+          source: source,
+          invite: invite,
+          resume: resume,
+        ),
       ),
     ),
   );
@@ -145,32 +149,53 @@ void main() {
   const origin = 'https://trips.example.org';
   final token = 'a' * 43;
 
-  testWidgets('opening an invitation does not join automatically', (tester) async {
+  testWidgets('opening an invitation does not join automatically', (
+    tester,
+  ) async {
     await _pump(tester, invite: '$origin/#pappus-invite=$token');
     expect(find.text(origin), findsOneWidget);
     expect(find.text(labels.joinPlan), findsOneWidget);
-    expect(tester.widget<TextField>(find.byType(TextField).first).obscureText, isTrue);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).obscureText,
+      isTrue,
+    );
   });
 
-  testWidgets('original trip reopens the saved room without a second create', (tester) async {
+  testWidgets('original trip reopens the saved room without a second create', (
+    tester,
+  ) async {
     final store = _Store();
     store.saved = [
       {
-        'server': origin, 'room': 'room', 'member': 'guest',
-        'token': token, 'title': 'Taipei', 'name': 'Sam',
+        'server': origin,
+        'room': 'room',
+        'member': 'guest',
+        'token': token,
+        'title': 'Taipei',
+        'name': 'Sam',
         'binding': {
-          'tripId': _trip.id, 'createdAt': _trip.createdAt.microsecondsSinceEpoch,
-          'anchor': '2026-03-28', 'planId': 'room', 'rev': 1, 'stops': [],
+          'tripId': _trip.id,
+          'createdAt': _trip.createdAt.microsecondsSinceEpoch,
+          'anchor': '2026-03-28',
+          'planId': 'room',
+          'rev': 1,
+          'stops': [],
         },
       },
     ];
     var reads = 0;
-    await _pump(tester, source: _trip, resume: true, store: store, respond: (request) async {
-      expect(request.url.path, '/v1/state');
-      expect(request.headers['Authorization'], 'Bearer $token');
-      reads++;
-      return http.Response(jsonEncode(_room(2)), 200);
-    });
+    await _pump(
+      tester,
+      source: _trip,
+      resume: true,
+      store: store,
+      respond: (request) async {
+        expect(request.url.path, '/v1/state');
+        expect(request.headers['Authorization'], 'Bearer $token');
+        reads++;
+        return http.Response(jsonEncode(_room(2)), 200);
+      },
+    );
     expect(reads, 1);
     expect(find.text(labels.applyToTrip), findsOneWidget);
     expect(find.text(labels.shareLive), findsNothing);
@@ -307,7 +332,12 @@ void main() {
         'rev': 2,
         'op': 'edit',
         'id': 'stop',
-        'baseItem': {'title': 'Museum', 'day': 1, 'time': '10:00', 'location': ''},
+        'baseItem': {
+          'title': 'Museum',
+          'day': 1,
+          'time': '10:00',
+          'location': '',
+        },
         'item': {'title': 'Gallery', 'day': 1, 'time': '10:00', 'location': ''},
       },
     ]);
