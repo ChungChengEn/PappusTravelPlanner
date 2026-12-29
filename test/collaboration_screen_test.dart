@@ -33,11 +33,24 @@ final _trip = Trip(
   createdAt: DateTime(2026),
 );
 
-// Only the three snapshot reads should run. No Drift streams or network.
+// Simulate local reads and record confirmed updates without Drift streams.
 class _Repository extends Fake implements TripRepository {
   _Repository(this.failPreview);
 
   final bool failPreview;
+  ItineraryItem? saved;
+
+  @override
+  Future<T> transaction<T>(Future<T> Function() action) => action();
+
+  @override
+  Future<Trip?> findTrip(int id) async => id == _trip.id ? _trip : null;
+
+  @override
+  Future<bool> updateItem(ItineraryItem item) async {
+    saved = item;
+    return true;
+  }
 
   @override
   Future<List<ItineraryItem>> itemsFor(int tripId) async {
@@ -85,6 +98,7 @@ Future<void> _pump(
   Trip? source,
   String? invite,
   _Store? store,
+  _Repository? repo,
   bool resume = false,
   bool failPreview = false,
   MockClientHandler? respond,
@@ -97,7 +111,7 @@ Future<void> _pump(
       overrides: [
         bootstrapDbPathProvider.overrideWithValue('test'),
         sessionStoreProvider.overrideWithValue(store ?? _Store()),
-        repositoryProvider.overrideWithValue(_Repository(failPreview)),
+        repositoryProvider.overrideWithValue(repo ?? _Repository(failPreview)),
         collaborationClientProvider.overrideWithValue((server) {
           if (respond == null) fail('Unexpected HTTP');
           return CollaborationApi(server, client: MockClient(respond));
@@ -164,6 +178,7 @@ void main() {
   testWidgets('original trip reopens the saved room without a second create', (
     tester,
   ) async {
+    final repo = _Repository(false);
     final store = _Store();
     store.saved = [
       {
@@ -179,7 +194,16 @@ void main() {
           'anchor': '2026-03-28',
           'planId': 'room',
           'rev': 1,
-          'stops': [],
+          'stops': [
+            {
+              'localId': 2,
+              'id': 'stop',
+              'day': 1,
+              'time': '10:05',
+              'title': 'Museum',
+              'location': 'Zhongzheng',
+            },
+          ],
         },
       },
     ];
@@ -189,6 +213,7 @@ void main() {
       source: _trip,
       resume: true,
       store: store,
+      repo: repo,
       respond: (request) async {
         expect(request.url.path, '/v1/state');
         expect(request.headers['Authorization'], 'Bearer $token');
@@ -199,7 +224,17 @@ void main() {
     expect(reads, 1);
     expect(find.text(labels.applyToTrip), findsOneWidget);
     expect(find.text(labels.shareLive), findsNothing);
-    expect(store.saved.single['binding'], isNotNull);
+    expect(repo.saved, isNull);
+    await tester.tap(find.text(labels.applyToTrip));
+    await tester.pumpAndSettle();
+    expect(repo.saved, isNull);
+    await tester.tap(find.widgetWithText(FilledButton, labels.applyToTrip));
+    await tester.pumpAndSettle();
+    expect(repo.saved?.id, 2);
+    expect(repo.saved?.notes, 'Private PIN');
+    expect(repo.saved?.startMinutes, 600);
+    expect(store.saved.single['binding']['rev'], 2);
+    expect(reads, 1);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

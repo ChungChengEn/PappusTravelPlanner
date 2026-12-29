@@ -160,7 +160,10 @@ web build parses a third kind of reply, font files from Google (see below);
 those are read by Flutter's renderer, not by code in this repository.
 
 **It accepts deep links.** `pappus://trip?id=N`, used by the Android home-screen
-widget to open a trip.
+widget to open a trip. Android and iOS also accept `pappus-invite://` links
+for one-time invitations. The receiving form displays the HTTPS origin and
+requires a name and an explicit join. Opening the link sends no request from
+the app. The invitation flow does not accept personal access links.
 
 **It reads the device's position, on request.** A map's locate button starts the
 platform's location service and stops it again when the map is closed. The

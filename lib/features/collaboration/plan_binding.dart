@@ -225,13 +225,16 @@ class PlanBinding {
       // A manually uploaded local edit may already equal the server value.
       next.last = (localId: item.id, entry: remote);
     }
-    final binding = PlanBinding._(tripId, _createdAt, anchor, planId, plan.rev, next);
+    final binding = PlanBinding._(
+      tripId,
+      _createdAt,
+      anchor,
+      planId,
+      plan.rev,
+      next,
+    );
     // A failed credential-store write must also roll back new local rows.
     if (beforeCommit != null) await beforeCommit(binding);
-    return (
-      binding: binding,
-      changed: changed,
-      skipped: skipped,
-    );
+    return (binding: binding, changed: changed, skipped: skipped);
   });
 }

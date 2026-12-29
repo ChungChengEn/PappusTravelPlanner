@@ -242,16 +242,12 @@ class CollaborationApi {
         since: since,
       );
 
-  Future<String> invite(String token, String role) => _request(
-    'invite',
-    token,
-    (json) {
-      final invite = _credential(json['token']);
-      if (invite == token) _invalid();
-      return inviteLink(invite);
-    },
-    body: {'role': role},
-  );
+  Future<String> invite(String token, String role) =>
+      _request('invite', token, (json) {
+        final invite = _credential(json['token']);
+        if (invite == token) _invalid();
+        return inviteLink(invite);
+      }, body: {'role': role});
 
   Future<SharedPlan?> change(
     String token,

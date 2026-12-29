@@ -164,15 +164,22 @@ void main() {
     final original = link();
     final plan = _plan(2, [updated, tea]);
     await expectLater(
-      original.apply(repo, plan, beforeCommit: (binding) async {
-        expect(binding.localIdFor('t'), isNotNull);
-        throw StateError('Device storage unavailable');
-      }),
+      original.apply(
+        repo,
+        plan,
+        beforeCommit: (binding) async {
+          expect(binding.localIdFor('t'), isNotNull);
+          throw StateError('Device storage unavailable');
+        },
+      ),
       throwsStateError,
     );
     expect((await repo.itemsFor(trip.id)).single.title, 'Museum');
     await original.apply(repo, plan);
-    expect((await repo.itemsFor(trip.id)).map((e) => e.title), ['Gallery', 'Tea']);
+    expect((await repo.itemsFor(trip.id)).map((e) => e.title), [
+      'Gallery',
+      'Tea',
+    ]);
   });
 
   test('protects local changes until both sides agree', () async {

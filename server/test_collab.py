@@ -13,6 +13,7 @@ import socket
 import sqlite3
 import subprocess
 import tempfile
+from threading import Barrier
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -167,6 +168,46 @@ class CollaborationTest(unittest.TestCase):
         self.assertCountEqual([s["rev"] for s in results], [5, 6, 7])
         final = self.call("state", key)
         self.assertEqual(final["items"], [dict(e["item"], id=e["id"]) for e in edits])
+
+    def test_eight_editors_and_unchanged_foreground_polls(self):
+        stops = [dict(STOP, day=1 + i // 2, title=str(i)) for i in range(8)]
+        for same_stop, conditional in [(False, False), (True, False), (True, True), (False, True)]:
+            with self.subTest(same_stop=same_stop, conditional=conditional):
+                self.owner = self.call("create", KEY, dict(TRIP, items=stops))["token"]
+                keys = [self.call("join", self.invite(), {"name": str(i)})["token"]
+                        for i in range(8)]
+                barrier = Barrier(8, timeout=10)
+
+                def edit(i):
+                    state = self.call("state", keys[i])
+                    index = 0 if same_stop else i
+                    data = {"op": "edit", "rev": state["rev"], "id": state["items"][index]["id"],
+                            "item": dict(stops[index], time=f"12:0{i}")}
+                    if conditional:
+                        data["baseItem"] = stops[index]
+                    barrier.wait()
+                    return self.call("change", keys[i], data, status=None)
+
+                with ThreadPoolExecutor(max_workers=8) as pool:
+                    replies = list(pool.map(edit, range(8)))
+                expected = 8 if conditional and not same_stop else 1
+                self.assertCountEqual([r.get("error") for r in replies],
+                                      [None] * expected + ["conflict"] * (8 - expected))
+                final = self.call("state", self.owner)
+                self.assertEqual(final["rev"], 9 + expected)
+                for i, reply in enumerate(replies):
+                    if "error" not in reply:
+                        self.assertEqual(final["items"][0 if same_stop else i]["time"], f"12:0{i}")
+
+        # One minute of foreground polling per client without real-time sleeps.
+        def poll(key):
+            for _ in range(15):
+                barrier.wait()
+                self.assertIsNone(self.call("state?since=17", key, status=204))
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(poll, keys))
+        self.assertEqual(self.call("state", self.owner), final)
 
     def test_same_stop_changed_or_removed_rejects_original_form(self):
         member = self.join()

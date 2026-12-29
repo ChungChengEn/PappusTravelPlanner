@@ -21,12 +21,10 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - name: Inspect Dart formatting and resolved packages
+      - name: Verify dependency resolution and Dart formatting
         run: |
-          dart format lib/features/collaboration lib/app.dart lib/features/trips/presentation/trip_detail_screen.dart lib/data/repositories/trip_repository.dart test/*collaboration* test/{plan_snapshot,invite_link,session_store,room_book,plan_binding}_test.dart tool/check_collaboration.dart
-          git diff --stat
-          git diff -- '*.dart' pubspec.lock '*generated*' '*GeneratedPluginRegistrant*' | gzip -c | base64 -w 112 | sed 's/^/FORMATPATCH /'
-
+          git diff --exit-code
+          dart format --output=none --set-exit-if-changed .
       - name: Exercise two live Dart clients on loopback
         run: dart run tool/check_collaboration.dart
       - name: Check client and trip screens
@@ -38,7 +36,6 @@ jobs:
           TZ: Europe/Berlin
         run: flutter test test/collaboration_api_test.dart test/plan_snapshot_test.dart test/collaboration_screen_test.dart test/trip_flow_test.dart test/{invite_link,session_store,room_book,plan_binding}_test.dart
       - name: Build a separate web client
-        if: success() || failure()
         run: flutter build web --release --no-web-resources-cdn --dart-define=PAPPUS_SIDE_BY_SIDE=true
       - uses: actions/upload-artifact@v7
         with:

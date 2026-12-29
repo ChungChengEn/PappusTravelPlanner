@@ -462,7 +462,9 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
     final scope = ref.watch(activeDbPathProvider);
     final book = ref.watch(roomBookProvider);
     final warning = book.value?.warning == true;
-    if (_lost || scope != widget.scope || book.value?.rooms[_room.id]?.token != _token) {
+    if (_lost ||
+        scope != widget.scope ||
+        book.value?.rooms[_room.id]?.token != _token) {
       return Scaffold(
         appBar: AppBar(title: Text(l.sharedTrips)),
         body: ListView(

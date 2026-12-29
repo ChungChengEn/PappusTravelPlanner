@@ -270,7 +270,10 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
     final l = AppLocalizations.of(context);
     final source = widget.source;
     if (ref.watch(activeDbPathProvider) != _scope) {
-      return Scaffold(appBar: AppBar(title: Text(l.sharedTrips)), body: Text(l.accessEnded));
+      return Scaffold(
+        appBar: AppBar(title: Text(l.sharedTrips)),
+        body: Text(l.accessEnded),
+      );
     }
     final entries = _previewData?.stops;
     final origin = _origin();
