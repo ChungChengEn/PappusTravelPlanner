@@ -12,6 +12,8 @@ import 'core/settings/locale_provider.dart';
 import 'core/settings/theme_mode_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'features/attachments/camera_flow.dart';
+import 'features/collaboration/collaboration_screen.dart';
+import 'features/collaboration/invite_link.dart';
 import 'features/home_widget/home_widget_service.dart';
 import 'features/sharing/trip_share_channel.dart';
 import 'l10n/app_localizations.dart';
@@ -37,6 +39,16 @@ class _PappusAppState extends ConsumerState<PappusApp> {
     // while it's running.
     handleInitialSharedTrip(ref);
     listenSharedTrips(ref);
+    // Keep the secret out of GoRouter and wait for the initial Navigator.
+    setInviteLinkHandler((invite) {
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) {
+          if (!mounted) return;
+          final context = router.routerDelegate.navigatorKey.currentContext;
+          if (context != null) openCollaboration(context, invite: invite);
+        })
+        ..ensureVisualUpdate();
+    });
     // A photo the camera took while Android had ended this app behind it.
     resumeInterruptedPhoto(ref);
     // Push an initial snapshot to the widget once the first frame is up.
@@ -48,6 +60,7 @@ class _PappusAppState extends ConsumerState<PappusApp> {
   @override
   void dispose() {
     _widgetClicks?.cancel();
+    setInviteLinkHandler(null);
     super.dispose();
   }
 

@@ -141,8 +141,11 @@ the plan, and only the `.tpt` bundle can be imported back.
 
 Build this branch and run the [optional collaboration service](docs/design/collaboration.md).
 In a trip menu, choose **Start a shared plan** and review the stops. **Shared trips** in the
-overview accepts a one-time invite or your own private access link. Shared edits stay in
-that workspace. **Save a local copy** creates a separate trip. No credentials go in a
+overview accepts a one-time invite or your own private access link. Reopen a linked plan from the original trip and
+confirm **Apply to linked trip** to bring in updates. To share a local change, review it
+from the linked stop's menu. **Save a local copy** creates an independent trip. Native
+builds restore saved connections on this device. Web connections last for the tab.
+No credentials go in a
 database export. The upstream release downloads do not include this feature.
 
 ## Data sources and the routing service

@@ -6,14 +6,18 @@ class _SharedPlanScreen extends ConsumerStatefulWidget {
     required this.session,
     required this.firstVisit,
     required this.start,
-    required this.onEnd,
+    required this.room,
+    required this.scope,
+    required this.linkFailed,
   });
 
   final Uri server;
   final CollabSession session;
   final bool firstVisit;
   final DateTime? start;
-  final VoidCallback onEnd;
+  final Room room;
+  final String scope;
+  final bool linkFailed;
 
   @override
   ConsumerState<_SharedPlanScreen> createState() => _SharedPlanState();
@@ -31,7 +35,12 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
   bool _offline = false;
   bool _lost = false;
   bool _membersOpen = false;
-  PlanEntry? _draft;
+  final _drafts = <String, PlanEntry>{};
+  late Room _room = widget.room;
+  bool get _active => mounted && ref.read(activeDbPathProvider) == widget.scope;
+  Future<void> _forget() async {
+    if (_active) await ref.read(roomBookProvider.notifier).forget(_room.id);
+  }
   String? _notice;
 
   @override
@@ -62,12 +71,12 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
 
   void _end() {
     _timer.cancel();
-    widget.onEnd();
+    unawaited(_forget());
     setState(() => _lost = true);
   }
 
   Future<void> _refresh() async {
-    if (_lost || _reading == _epoch || _writing) return;
+    if (!_active || _lost || _reading == _epoch || _writing) return;
     final generation = _epoch;
     _reading = generation;
     final l = AppLocalizations.of(context);
@@ -75,7 +84,10 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
     try {
       final next = await _api.fetch(_token, since: rev);
       // A response that predates a successful write must not rewind the room.
-      if (!mounted || _lost || _writing || generation != _epoch) return;
+      if (!_active || _lost || _writing || generation != _epoch) return;
+      if (next != null && (next.id != _plan.id || next.me != _plan.me || next.rev < rev)) {
+        throw const CollaborationError(-1);
+      }
       if (next != null && next.rev > rev) {
         final previous = _plan.members.map((m) => m.id).toSet();
         final joined = next.members
@@ -110,7 +122,7 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
     Map<String, Object?> operation, {
     PlanEntry? draft,
   }) async {
-    if (!mounted || _writing || _lost) return;
+    if (!_active || _writing || _lost) return;
     final l = AppLocalizations.of(context);
     _epoch++;
     setState(() => _writing = true);
@@ -120,26 +132,29 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
       if (!mounted || _lost) return;
       if (next == null) {
         _timer.cancel();
-        widget.onEnd();
-        Navigator.pop(context);
+        await _forget();
+        if (mounted) Navigator.pop(context);
         return;
+      }
+      if (next.id != _plan.id || next.me != _plan.me || next.rev < _plan.rev) {
+        throw const CollaborationError(-1);
       }
       setState(() {
         _plan = next;
         _offline = false;
         _notice = l.liveUpdated;
-        if (draft != null) _draft = null;
+        if (draft != null) _drafts.remove(draft.id);
       });
     } catch (error) {
       if (!mounted) return;
       final code = error is CollaborationError ? error.status : 0;
+      if (draft != null) _drafts[draft.id] = draft;
       if (code == 401) {
         _end();
         return;
       }
       refresh = code == 409 || code == 403;
       setState(() {
-        if (draft != null) _draft = draft;
         _offline = !refresh && code != 400 && code != 422 && code != 413;
         _notice = refresh ? l.liveConflict : l.invalidFields;
       });
@@ -174,19 +189,76 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
     }
   }
 
-  Future<void> _edit([PlanEntry? old]) async {
-    // Capture the revision before opening the form, not when Save is tapped.
+  Future<void> _edit({PlanEntry? old, PlanEntry? proposed}) async {
     final rev = _plan.rev;
-    final entry = await _editStop(context, old);
-    if (entry == null || !mounted) return;
+    final draft = proposed ?? _drafts[old?.id ?? ''];
+    final entry = await _editStop(context, draft ?? old,
+      compare: draft == null ? null : old, asNew: old == null && draft != null);
+    if (entry == null || !_active) return;
+    if (draft != null && draft.id != entry.id) _drafts.remove(draft.id);
     await _change(rev, {
       'op': old == null ? 'add' : 'edit',
       if (old != null) 'id': old.id,
+      if (old != null) 'baseItem': old.toJson(),
       'item': entry.toJson(),
     }, draft: entry);
   }
 
-  Future<void> _saveCopy() async {
+  Future<void> _publish(PlanEntry old) async {
+    final binding = _room.binding!;
+    final localId = binding.localIdFor(old.id);
+    final l = AppLocalizations.of(context);
+    final repo = ref.read(repositoryProvider);
+    _epoch++;
+    setState(() => _writing = true);
+    late PlanEntry proposed;
+    try {
+      final trip = await repo.findTrip(binding.tripId);
+      if (trip == null || !binding.matches(trip)) throw StateError('Unlinked');
+      final item = (await repo.itemsFor(trip.id)).firstWhere((e) => e.id == localId);
+      if (item.tripId != trip.id || item.kind != ItemKind.place ||
+          item.groupId != null || item.alternativeId != null) {
+        throw StateError('Protected stop');
+      }
+      final day = daysBetween(binding.anchor, normalizeDay(item.date)) + 1;
+      if (day < 1 || day > 3650) throw StateError('Outside plan');
+      final row = projectStop(item, day);
+      proposed = PlanEntry(id: old.id, day: day, title: row.title,
+        time: row.time, location: row.location);
+    } catch (_) {
+      if (mounted) setState(() => _notice = l.cannotSync);
+      return;
+    } finally {
+      if (mounted) setState(() => _writing = false);
+    }
+    if (_active) await _edit(old: old, proposed: proposed);
+  }
+
+  Future<void> _apply() async {
+    final l = AppLocalizations.of(context);
+    final plan = _plan;
+    final binding = _room.binding!;
+    if (!await _confirm(context, l.applyWarning, l.applyToTrip) || !_active || _lost) return;
+    if (plan.rev != _plan.rev || _offline) {
+      setState(() => _notice = l.liveConflict);
+      return;
+    }
+    _epoch++;
+    setState(() => _writing = true);
+    try {
+      final result = await binding.apply(ref.read(repositoryProvider), plan);
+      if (!_active) return;
+      _room = _room.link(result.binding);
+      await ref.read(roomBookProvider.notifier).remember(_room);
+      if (mounted) setState(() => _notice = l.applied(result.changed, result.skipped));
+    } catch (_) {
+      if (mounted) setState(() => _notice = l.cannotSync);
+    } finally {
+      if (mounted) setState(() => _writing = false);
+    }
+  }
+
+  Future<void> _saveCopy({bool link = false}) async {
     final l = AppLocalizations.of(context);
     final plan = _plan;
     final start = widget.start ?? DateTime.now();
@@ -195,14 +267,23 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
       initialDate: start,
       firstDate: DateTime(start.year - 100),
       lastDate: DateTime(start.year + 100),
-      helpText: l.savePlan,
+      helpText: link ? l.linkTrip : l.savePlan,
     );
-    if (date == null || !mounted || _lost) return;
+    if (date == null || !_active || _lost) return;
     _epoch++;
     setState(() => _writing = true);
     try {
-      await savePlanCopy(ref.read(repositoryProvider), plan, date);
-      if (mounted) setState(() => _notice = l.copySaved);
+      final repo = ref.read(repositoryProvider);
+      final id = await savePlanCopy(repo, plan, date);
+      if (link && _active) {
+        final trip = (await repo.findTrip(id))!;
+        final preview = await previewPlan(repo, trip);
+        final binding = PlanBinding.create(trip, date, preview.stops, plan);
+        if (!_active) return;
+        _room = _room.link(binding);
+        await ref.read(roomBookProvider.notifier).remember(_room);
+      }
+      if (mounted) setState(() => _notice = link ? l.tripLinked : l.copySaved);
     } catch (_) {
       if (mounted) setState(() => _notice = l.invalidFields);
     } finally {
@@ -298,12 +379,14 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
           leading: Text(row.time.isEmpty ? '—' : row.time),
           title: Text(row.title),
           subtitle: row.location.isEmpty ? null : Text(row.location),
-          onTap: editable ? () => _edit(row) : null,
+          onTap: editable ? () => _edit(old: row) : null,
           trailing: !editable
               ? null
               : PopupMenuButton<String>(
                   onSelected: (op) async {
-                    if (op == 'delete') {
+                    if (op == 'publish') {
+                      await _publish(row);
+                    } else if (op == 'delete') {
                       if (await _confirm(context, l.stopDelete, l.delete)) {
                         await _change(rev, {'op': 'delete', 'id': row.id});
                       }
@@ -320,6 +403,8 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
                     }
                   },
                   itemBuilder: (_) => [
+                    if (_room.binding?.localIdFor(row.id) != null && !_drafts.containsKey(row.id))
+                      PopupMenuItem(value: 'publish', child: Text(l.useLocalStop)),
                     if (!first)
                       PopupMenuItem(value: 'up', child: Text(l.moveEarlier)),
                     if (!last)
@@ -335,15 +420,25 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    if (_lost) {
+    final scope = ref.watch(activeDbPathProvider);
+    final warning = ref.watch(roomBookProvider).value?.warning == true;
+    if (_lost || scope != widget.scope) {
       return Scaffold(
         appBar: AppBar(title: Text(l.sharedTrips)),
-        body: Center(child: Text(l.accessEnded)),
+        body: ListView(children: [
+          Text(l.accessEnded),
+          if (warning) Text(l.sessionWarning),
+          if (scope == widget.scope)
+            for (final draft in _drafts.values)
+              SelectableText('${draft.title} · ${_details(l, draft)}'),
+        ]),
       );
     }
     final owner = _plan.role == 'owner';
     final editable = _plan.role != 'viewer' && !_writing && !_offline;
-    return Scaffold(
+    return PopScope(
+      canPop: !_writing,
+      child: Scaffold(
       appBar: AppBar(
         title: Text(_plan.title),
         actions: [
@@ -356,6 +451,8 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
             enabled: !_writing,
             onSelected: (action) {
               switch (action) {
+                case 'link':
+                  _saveCopy(link: true);
                 case 'copy':
                   _saveCopy();
                 case 'access':
@@ -365,6 +462,8 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
               }
             },
             itemBuilder: (_) => [
+              if (_room.binding == null)
+                PopupMenuItem(value: 'link', child: Text(l.linkTrip)),
               PopupMenuItem(value: 'copy', child: Text(l.savePlan)),
               PopupMenuItem(value: 'access', child: Text(l.accessTitle)),
               PopupMenuItem(
@@ -392,11 +491,21 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
               itemCount: _plan.items.length + 1,
               itemBuilder: (context, i) {
                 if (i > 0) return _stop(i - 1, l);
-                final draft = _draft;
+                final edit = _plan.lastEdit;
+                final at = edit?.at.toLocal();
+                final material = MaterialLocalizations.of(context);
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (_writing) const LinearProgressIndicator(),
+                    if (warning) Text(l.sessionWarning),
+                    if (widget.linkFailed && _room.binding == null) Text(l.cannotSync),
+                    if (_room.binding != null)
+                      ListTile(
+                        leading: const Icon(Icons.download_outlined),
+                        title: Text(l.applyToTrip),
+                        onTap: _writing || _offline ? null : _apply,
+                      ),
                     _members(l),
                     if (owner)
                       Padding(
@@ -427,15 +536,24 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
                             : '${_notice ?? widget.server.host} · v${_plan.rev}',
                       ),
                     ),
-                    if (draft != null)
+                    if (edit != null && at != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Text('${l.lastEditor} · ${edit.name} · ${material.formatShortDate(at)} ${material.formatTimeOfDay(TimeOfDay.fromDateTime(at))}'),
+                      ),
+                    for (final draft in _drafts.values)
                       ListTile(
+                        onTap: !editable ? null : () => _edit(
+                          old: _plan.items.where((e) => e.id == draft.id).firstOrNull,
+                          proposed: draft,
+                        ),
                         title: Text(l.draftLabel),
                         subtitle: SelectableText(
                           '${draft.title} · ${_details(l, draft)}',
                         ),
                         trailing: IconButton(
                           icon: const Icon(Icons.close),
-                          onPressed: () => setState(() => _draft = null),
+                          onPressed: () => setState(() => _drafts.remove(draft.id)),
                         ),
                       ),
                     if (_plan.items.isEmpty) Center(child: Text(l.emptyPlan)),
@@ -445,6 +563,7 @@ class _SharedPlanState extends ConsumerState<_SharedPlanScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

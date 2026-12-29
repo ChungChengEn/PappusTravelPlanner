@@ -5,12 +5,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
 
+import '../../core/format/civil_date.dart';
 import '../../core/providers.dart';
 import '../../data/database/app_database.dart' show Trip;
+import '../../data/database/tables.dart' show ItemKind;
 import '../../l10n/app_localizations.dart';
 import 'collaboration_api.dart';
 import 'labels.dart';
+import 'plan_binding.dart';
 import 'plan_snapshot.dart';
+import 'room_book.dart';
 
 part 'collaboration_dialogs.dart';
 part 'shared_plan_screen.dart';
@@ -20,27 +24,43 @@ final collaborationClientProvider = Provider<CollaborationApi Function(Uri)>(
       (server) => CollaborationApi(server),
 );
 
-typedef _Shortcut = ({String token, String title, String name});
+/// A linked trip can reopen its own room without publishing a second copy.
+class LinkedPlanTile extends ConsumerWidget {
+  const LinkedPlanTile({super.key, required this.trip});
 
-/// No credentials are written to SQLite, preferences, the route or a .tpt file.
-/// Switching databases invalidates these shortcuts.
-final _rooms = Provider<Map<(Uri, String, String), _Shortcut>>((ref) {
-  ref.watch(repositoryProvider);
-  return {};
-});
+  final Trip trip;
 
-void openCollaboration(BuildContext context, {Trip? source}) {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final book = ref.watch(roomBookProvider);
+    if (book.isLoading) return const SizedBox.shrink();
+    final room = book.value?.linked(trip);
+    if (room == null) return const SizedBox.shrink();
+    final l = AppLocalizations.of(context);
+    return ListTile(
+      leading: const Icon(Icons.groups_outlined),
+      title: Text(l.sharedTrips),
+      subtitle: Text('${room.name} · ${room.id.$1.origin}'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => openCollaboration(context, source: trip, resume: true),
+    );
+  }
+}
+
+void openCollaboration(BuildContext context, {Trip? source, String? invite, bool resume = false}) {
   Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) => CollaborationScreen(source: source),
+      builder: (_) => CollaborationScreen(source: source, invite: invite, resume: resume),
     ),
   );
 }
 
 class CollaborationScreen extends ConsumerStatefulWidget {
-  const CollaborationScreen({super.key, this.source});
+  const CollaborationScreen({super.key, this.source, this.invite, this.resume = false});
 
   final Trip? source;
+  final String? invite;
+  final bool resume;
 
   @override
   ConsumerState<CollaborationScreen> createState() => _CollaborationState();
@@ -51,7 +71,7 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
   final _address = TextEditingController();
   final _key = TextEditingController();
   final _skip = <int>{};
-  List<PlanEntry>? _entries;
+  PlanPreview? _previewData;
   bool _busy = false;
   bool _loadFailed = false;
   String? _error;
@@ -60,16 +80,32 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
   void initState() {
     super.initState();
     final source = widget.source;
-    if (source != null) _preview(source);
+    final invite = widget.invite;
+    if (invite != null) {
+      CollaborationApi.parseInvite(invite);
+      _address.text = invite;
+    }
+    if (source == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final book = await ref.read(roomBookProvider.future);
+      if (!mounted) return;
+      final linked = book.linked(source);
+      if (linked == null) {
+        await _preview(source);
+      } else if (widget.resume) {
+        await _connect(saved: linked);
+      }
+    });
   }
 
   Future<void> _preview(Trip source) async {
     try {
-      final entries = await snapshotEntries(
+      final entries = await previewPlan(
         ref.read(repositoryProvider),
         source,
       );
-      if (mounted) setState(() => _entries = entries);
+      if (mounted) setState(() => _previewData = entries);
     } catch (_) {
       if (mounted) setState(() => _loadFailed = true);
     }
@@ -98,11 +134,13 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
     }
   }
 
-  Future<void> _connect({Uri? savedServer, String? savedToken}) async {
+  Future<void> _connect({Room? saved}) async {
+    final savedToken = saved?.token;
     if (_busy) return;
     final l = AppLocalizations.of(context);
     final source = widget.source;
-    final server = savedServer ?? _origin();
+    final server = saved?.id.$1 ?? _origin();
+    final scope = ref.read(activeDbPathProvider);
     final name = _name.text.trim();
     final creating = source != null && savedToken == null;
     final restoring = !creating && _access;
@@ -118,16 +156,23 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
     });
     final api = ref.read(collaborationClientProvider)(server);
     late final CollabSession session;
+    final selected = <SelectedStop>[];
+    if (creating) {
+      for (final (i, stop) in _previewData!.stops.indexed) {
+        if (!_skip.contains(i)) selected.add(stop);
+      }
+    }
     try {
       if (savedToken != null || (source == null && _access)) {
         final token =
             savedToken ?? CollaborationApi.parseAccess(_address.text).token;
         session = CollabSession(token: token, state: (await api.fetch(token))!);
+        if (saved != null && saved.id != (server, session.state.id, session.state.me)) {
+          throw const CollaborationError(-1);
+        }
       } else if (source != null) {
-        final entries = _entries!;
         session = await api.create(_key.text, name, source.title, [
-          for (var i = 0; i < entries.length; i++)
-            if (!_skip.contains(i)) entries[i],
+          for (final stop in selected) stop.entry,
         ]);
       } else {
         final invite = CollaborationApi.parseInvite(_address.text);
@@ -135,8 +180,10 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
       }
     } on CollaborationError catch (error) {
       if (!mounted) return;
-      if (savedToken != null && error.status == 401) {
-        ref.read(_rooms).removeWhere((_, value) => value.token == savedToken);
+      if (saved != null && error.status == 401 && scope == ref.read(activeDbPathProvider)) {
+        await ref.read(roomBookProvider.notifier).forget(saved.id);
+        if (!mounted) return;
+        if (source != null) await _preview(source);
       }
       _error = switch (error.status) {
         401 => savedToken == null ? l.badKey : l.accessEnded,
@@ -151,24 +198,35 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
       api.close();
       if (mounted) setState(() => _busy = false);
     }
-    if (!mounted) return;
+    if (!mounted || scope != ref.read(activeDbPathProvider)) return;
     _key.clear();
     _address.clear();
     final state = session.state;
     final id = (server, state.id, state.me);
-    final rooms = ref.read(_rooms);
-    rooms[id] = (
-      token: session.token,
-      title: state.title,
-      name: state.members.firstWhere((m) => m.id == state.me).name,
-    );
+    final existing = ref.read(roomBookProvider).requireValue.rooms[id];
+    PlanBinding? binding = existing?.binding;
+    if (creating && source != null) {
+      try {
+        binding = PlanBinding.create(source, _previewData!.anchor, selected, state);
+      } catch (_) {
+        // A nonconforming server must not bind arbitrary rows to this trip.
+        // Still show the owner their recovery link.
+        binding = null;
+      }
+    }
+    final room = Room(id, session.token, state.title,
+      state.members.firstWhere((m) => m.id == state.me).name, binding);
+    await ref.read(roomBookProvider.notifier).remember(room);
+    if (!mounted || scope != ref.read(activeDbPathProvider)) return;
     final route = MaterialPageRoute<void>(
       builder: (_) => _SharedPlanScreen(
         server: server,
         session: session,
         firstVisit: savedToken == null && !restoring,
-        start: source?.startDate,
-        onEnd: () => rooms.remove(id),
+        start: binding?.anchor ?? source?.startDate,
+        room: room,
+        scope: scope,
+        linkFailed: creating && binding == null,
       ),
     );
     if (source != null) {
@@ -183,9 +241,11 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final source = widget.source;
-    final entries = _entries;
+    final entries = _previewData?.stops;
     final origin = _origin();
-    final rooms = ref.watch(_rooms);
+    final book = ref.watch(roomBookProvider);
+    final linked = source == null || book.isLoading ? null : book.value?.linked(source);
+    final rooms = book.isLoading ? const <RoomId, Room>{} : book.value?.rooms ?? {};
     final creating = source != null;
     return PopScope(
       canPop: !_busy,
@@ -198,8 +258,10 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
-                  if (!creating)
-                    for (final entry in rooms.entries)
+                  if (book.isLoading) const LinearProgressIndicator(),
+                  if (book.hasError || book.value?.warning == true) Text(l.sessionWarning),
+                  for (final entry in rooms.entries)
+                    if (!creating || entry.value == linked)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.groups_outlined),
@@ -209,10 +271,7 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
                         ),
                         onTap: _busy
                             ? null
-                            : () => _connect(
-                                savedServer: entry.key.$1,
-                                savedToken: entry.value.token,
-                              ),
+                            : () => _connect(saved: entry.value),
                         trailing: IconButton(
                           tooltip: l.forgetSession,
                           icon: const Icon(Icons.close),
@@ -225,11 +284,13 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
                                     l.forgetSession,
                                   );
                                   if (forget && mounted) {
-                                    setState(() => rooms.remove(entry.key));
+                                    await ref.read(roomBookProvider.notifier).forget(entry.key);
+                                    if (mounted && source != null) await _preview(source);
                                   }
                                 },
                         ),
                       ),
+                  if (linked == null) ...[
                   if (source != null) ...[
                     Text(
                       source.title,
@@ -281,11 +342,11 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
                     else if (entries == null)
                       const LinearProgressIndicator()
                     else
-                      for (final (i, entry) in entries.indexed)
+                      for (final (i, stop) in entries.indexed)
                         CheckboxListTile(
                           value: !_skip.contains(i),
-                          title: Text(entry.title),
-                          subtitle: Text(_details(l, entry)),
+                          title: Text(stop.entry.title),
+                          subtitle: Text(_details(l, stop.entry)),
                           onChanged: _busy
                               ? null
                               : (checked) {
@@ -299,11 +360,10 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
                                 },
                         ),
                   ],
-                  if (_error != null) Text(_error!),
                   const SizedBox(height: 16),
                   if (_busy) const LinearProgressIndicator(),
                   FilledButton(
-                    onPressed: _busy || (creating && entries == null)
+                    onPressed: _busy || book.isLoading || !book.hasValue || (creating && entries == null)
                         ? null
                         : () => _connect(),
                     child: Text(
@@ -312,6 +372,8 @@ class _CollaborationState extends ConsumerState<CollaborationScreen> {
                           : (_access ? l.resumePlan : l.joinPlan),
                     ),
                   ),
+                  ],
+                  if (_error != null) Text(_error!),
                 ],
               ),
             ),

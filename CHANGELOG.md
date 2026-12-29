@@ -6,7 +6,9 @@ exact commits.
 ## Unreleased
 
 - **Optional shared trips.** Preview selected stops, invite viewers or editors to a
-  self-hosted plan and save a separate local itinerary. Your local trip stays intact.
+  self-hosted plan and apply reviewed changes to the linked itinerary. Reopen saved
+  memberships, follow mobile invites, see the last editor and retry conflicting drafts.
+  Parallel edits to different stops can now succeed from the same starting version.
 
 - **Arrival after an early or late start.** On a route from the route planner, an actual
   start time you enter now moves the expected arrival with it, on the journey screen and in

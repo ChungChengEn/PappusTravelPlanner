@@ -1,7 +1,9 @@
 """Opt-in itinerary collaboration. Run behind an HTTPS reverse proxy."""
 
 import argparse
+import base64
 from contextlib import closing
+from datetime import datetime, timezone
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -56,16 +58,22 @@ def digest(token):
     return hashlib.sha256(token.encode("utf-8")).digest()
 
 
-def edit_items(items, op, data):
+def edit_items(items, op, data, *, stale):
     if op == "add":
         require(len(items) < 1000, 422, "item_limit")
         items.append(item(data.get("item"), new_id()))
     else:
         by_id = {entry["id"]: entry for entry in items}
-        target = by_id.get(text(data.get("id"), 64))
+        target_id = text(data.get("id"), 64)
+        target = by_id.get(target_id)
+        if op == "edit" and "baseItem" in data:
+            # Compare the original form values even if a poll advanced the client's rev.
+            require(target == item(data["baseItem"], target_id), 409, "conflict")
         require(target, 404, "item_not_found")
         if op == "edit":
-            items[items.index(target)] = item(data.get("item"), target["id"])
+            updated = item(data.get("item"), target_id)
+            require(not stale or updated["day"] == target["day"], 409, "conflict")
+            target.update(updated)
         elif op == "delete":
             items.remove(target)
         else:
@@ -86,11 +94,11 @@ class Store:
     def __init__(self, path, create_key):
         self.path = path
         self.create_digest = digest(create_key)
-        with closing(sqlite3.connect(path)) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS trips(
                     id TEXT PRIMARY KEY, title TEXT NOT NULL,
-                    rev INTEGER NOT NULL, items TEXT NOT NULL
+                    rev INTEGER NOT NULL, items TEXT NOT NULL, last_edit TEXT
                 );
                 CREATE TABLE IF NOT EXISTS members(
                     id TEXT PRIMARY KEY, trip TEXT REFERENCES trips ON DELETE CASCADE,
@@ -103,13 +111,16 @@ class Store:
                 );
                 CREATE INDEX IF NOT EXISTS invites_trip ON invites(trip);
             """)
+            db.execute("BEGIN IMMEDIATE")
+            if not any(col[1] == "last_edit" for col in db.execute("PRAGMA table_info(trips)")):
+                db.execute("ALTER TABLE trips ADD COLUMN last_edit TEXT")
 
     def request(self, route, token, data, since=None):
         with closing(sqlite3.connect(self.path)) as db, db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
             # Lock before checking permissions, consuming invitations or checking
-            # a revision. Two concurrent writers cannot both accept the same rev.
+            # a revision. Each conditional edit must see the previous writer's result.
             db.execute("BEGIN" if route == "/v1/state" else "BEGIN IMMEDIATE")
             key = digest(token)
             if route in ("/v1/create", "/v1/join"):
@@ -123,7 +134,7 @@ class Store:
                     require(isinstance(data["items"], list) and len(data["items"]) <= 1000)
                     items = [item(entry, new_id()) for entry in data["items"]]
                     items.sort(key=lambda entry: entry["day"])
-                    db.execute("INSERT INTO trips VALUES (?, ?, 1, ?)",
+                    db.execute("INSERT INTO trips (id, title, rev, items) VALUES (?, ?, 1, ?)",
                                (trip, title, json.dumps(items)))
                 else:
                     require(set(data) == {"name"})
@@ -163,8 +174,12 @@ class Store:
                 require(op in ("add", "edit", "delete", "move"))
                 require(owner or user["role"] == "editor", 403, "forbidden")
             row = db.execute("SELECT rev, items FROM trips WHERE id=?", (trip,)).fetchone()
-            require(type(data.get("rev")) is int)
-            require(data["rev"] == row["rev"], 409, "conflict")
+            rev = data.get("rev")
+            require(type(rev) is int)
+            stale = rev != row["rev"]
+            if stale:
+                require(0 < rev < row["rev"] and op == "edit" and "baseItem" in data,
+                        409, "conflict")
             if op == "close":
                 db.execute("DELETE FROM trips WHERE id=?", (trip,))
                 return {}
@@ -182,8 +197,13 @@ class Store:
                 require(changed.rowcount == 1, 404, "member_not_found")
             else:
                 items = json.loads(row["items"])
-                edit_items(items, op, data)
-                db.execute("UPDATE trips SET items=? WHERE id=?", (json.dumps(items), trip))
+                edit_items(items, op, data, stale=stale)
+                encoded = json.dumps(items)
+                if encoded != row["items"]:
+                    last_edit = {"name": user["name"],
+                                 "at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}
+                    db.execute("UPDATE trips SET items=?, last_edit=? WHERE id=?",
+                               (encoded, json.dumps(last_edit), trip))
             db.execute("UPDATE trips SET rev=rev+1 WHERE id=?", (trip,))
             return {} if op == "leave" else self.state(db, trip, member)
 
@@ -196,19 +216,49 @@ class Store:
             return None
         members = db.execute(
             "SELECT id, name, role FROM members WHERE trip=? ORDER BY rowid", (trip,))
-        return {"id": trip, "title": row["title"], "rev": row["rev"], "me": member,
-                "members": [dict(m) for m in members], "items": json.loads(row["items"])}
+        state = {"id": trip, "title": row["title"], "rev": row["rev"], "me": member,
+                 "members": [dict(m) for m in members], "items": json.loads(row["items"])}
+        if row["last_edit"] is not None:
+            state["lastEdit"] = json.loads(row["last_edit"])
+        return state
 
 
-LANDING = """<!doctype html><html lang="zh-Hant">
+# Only this exact script may run. Never construct a destination from a personal
+# access link, an HTTP page or an unexpected path or query string.
+_INVITE_SCRIPT = """
+const launch = document.getElementById('launch');
+function isInvite() {
+  return location.protocol === 'https:' &&
+    location.href === location.origin + '/' + location.hash &&
+    /^#pappus-invite=[A-Za-z0-9_-]{43}$/.test(location.hash);
+}
+function refresh() {
+  launch.hidden = !isInvite();
+}
+refresh();
+window.addEventListener('hashchange', refresh);
+document.getElementById('open').addEventListener('click', () => {
+  if (isInvite()) location.assign('pappus-invite://' + location.host + '/' + location.hash);
+});
+"""
+_SCRIPT_HASH = base64.b64encode(hashlib.sha256(_INVITE_SCRIPT.encode()).digest()).decode()
+CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+LANDING = f"""<!doctype html><html lang="zh-Hant">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Pappus · 共編行程</title><main><h1>Pappus · 共編行程</h1>
+<section id="launch" hidden>
+<p>手機會把這張單次邀請交給能開啟它的 App。其他 App 也能註冊這種連結。若不確定，請改用下方的手動方式。</p>
+<p lang="en">Other apps can also register to receive this one-time invitation.
+If in doubt, paste the link into Pappus manually.</p>
+<button type="button" id="open">在 Pappus 開啟邀請 · Open invitation in Pappus</button>
+</section>
 <p>複製網址列中的完整連結，在 Pappus 的「共編行程」中貼上。</p>
 <p>請妥善保存個人存取連結，勿轉傳給他人。邀請旅伴時請另外產生邀請連結。</p>
 <section lang="en"><h2>Shared trips</h2>
 <p>Copy the full URL and paste it into Shared trips in Pappus.</p>
 <p>Keep personal access links private. Generate a separate invitation for each traveler.</p>
-</section></main></html>""".encode()
+</section></main><script>{_INVITE_SCRIPT}</script></html>""".encode()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -228,7 +278,8 @@ class Handler(BaseHTTPRequestHandler):
             content_type = "application/json"
         self.send_response(status)
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+        policy = CSP + (f"; script-src 'sha256-{_SCRIPT_HASH}'" if result is LANDING else "")
+        self.send_header("Content-Security-Policy", policy)
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Vary", "Origin")

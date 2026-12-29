@@ -2,12 +2,15 @@ package dev.calyptra.pappus
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.BasicMessageChannel
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StringCodec
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -31,6 +34,8 @@ class MainActivity : FlutterActivity() {
 
     /** The trip file of a launch intent, waiting for Dart to request it. */
     private var pendingTrip: Uri? = null
+    private var pendingInvite: String? = null
+    private var invites: BasicMessageChannel<String>? = null
 
     /** Copies received trip files off the main thread, one at a time. */
     private val copier = Executors.newSingleThreadExecutor()
@@ -48,8 +53,41 @@ class MainActivity : FlutterActivity() {
     /** The text-to-speech engine, while navigation says its cues. */
     private var speech: Speech? = null
 
+    // Consume even malformed invitation URLs before plugins, .tpt import or its
+    // error logger can see them. Dart validates the complete link before use.
+    private fun takeInvite(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_VIEW || intent.data?.scheme != "pappus-invite") {
+            return null
+        }
+        val link = intent.dataString
+        intent.data = null
+        return link?.takeIf {
+            (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 &&
+                it.length <= 512 && it.contains("/#pappus-invite=")
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val link = takeInvite(intent)
+        if (savedInstanceState == null) pendingInvite = link
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // The engine starts in super.onStart. Its channel buffer retains the
+        // launch message while Dart initializes preferences and the database.
+        pendingInvite?.let { invites?.send(it) }
+        pendingInvite = null
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        invites = BasicMessageChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "dev.calyptra.pappus/invite",
+            StringCodec.INSTANCE
+        )
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
         channel?.setMethodCallHandler { call, result ->
             if (call.method == "getInitialTrip") {
@@ -82,8 +120,10 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
+        val invite = takeInvite(intent)
         super.onNewIntent(intent)
         setIntent(intent)
+        if (invite != null) invites?.send(invite)
         // Opened while already running: push straight to Dart if it's ready,
         // otherwise buffer for the next getInitialTrip.
         val uri = tripUri(intent) ?: return
@@ -162,7 +202,8 @@ class MainActivity : FlutterActivity() {
             input.use { source -> target.outputStream().use { source.copyTo(it) } }
             target.path
         } catch (e: Exception) {
-            Log.e("TripShare", "Failed to read shared trip file", e)
+            // Even an unrelated malformed intent can include a private URL.
+            Log.e("TripShare", "Failed to read shared trip file: ${e.javaClass.simpleName}")
             copy?.delete()
             null
         }

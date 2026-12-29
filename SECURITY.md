@@ -257,7 +257,17 @@ limited to loopback for development. Only open invitations from trusted organize
 
 Invites work once for 24 hours. A private access link grants ongoing access as that
 member, including the owner's authority where applicable. Save it like a password.
-The app keeps session credentials in memory. Explicit copying places a link on the
+Native apps keep credentials and trip-to-stop links in an encrypted per-database
+file in application support. The OS keyring holds its AES-GCM key. A locked or
+unavailable keyring can prevent both saving and forgetting. Keep a backup link.
+Web uses sessionStorage, readable by scripts on that origin. Use an isolated
+trusted origin. Forgetting a shortcut does not revoke access on the server.
+The latest editor's name and timestamp remain after departure until another edit
+or plan deletion. Applying a plan writes ordinary places to the local database
+only after confirmation. No credentials are exported with the trip.
+A custom app scheme can be claimed by another installed app. Check which app
+will receive an invitation or paste it manually. Personal access links never
+use this handoff. Explicit copying places a link on the
 system clipboard, which may sync or retain history. QR scans may leave a link in browser
 history. Removing a member stops future authorized requests. It cannot erase saved copies.
 For hosting and retention details see [Shared trips](docs/design/collaboration.md).

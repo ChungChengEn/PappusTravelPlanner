@@ -820,6 +820,7 @@ class _TripDetailScreenState extends ConsumerState<TripDetailScreen> {
                   // The way into the gallery, and the only one that costs no
                   // app-bar space — which this bar has none of, by its own
                   // comment above. Absent when the trip has no photographs.
+                  if (trip.kind == TripKind.trip) LinkedPlanTile(trip: trip),
                   TripPhotoStrip(
                     tripId: tripId,
                     collapsed: trip.photosCollapsed,

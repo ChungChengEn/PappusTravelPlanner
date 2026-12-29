@@ -155,6 +155,14 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Each shared plan can use a different self-hosted HTTPS origin.
+                 MainActivity keeps invitation links out of the file importer. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="pappus-invite"/>
+            </intent-filter>
             <!-- Open a tapped .tpt trip file. The unknown extension has no
                  registered type, so the OS delivers it as octet-stream. -->
             <intent-filter>

@@ -17,9 +17,9 @@ extension CollaborationLabels on AppLocalizations {
   String get createKey =>
       _label('Server creation key', 'Erstellungsschlüssel', '伺服器建立金鑰');
   String get scopeWarning => _label(
-    'Only the trip title, your name and the stops selected below go to this server. Its operator can read them. Edits affect the shared plan only.',
-    'Der Server erhält nur Reisetitel, Anzeigename und die ausgewählten Stationen. Der Betreiber kann sie lesen. Nur der gemeinsame Plan wird bearbeitet.',
-    '伺服器管理者可讀取旅程名稱、你的暱稱和下方勾選的行程。只會修改共享版本，原始旅行保留在本機。',
+    'Only the trip title, your name and the stops selected below go to this server. Its operator can read them. Apply shared edits to this trip after review.',
+    'Der Server erhält nur Reisetitel, Anzeigename und die ausgewählten Stationen. Der Betreiber kann sie lesen. Änderungen nach Prüfung in die Reise übernehmen.',
+    '伺服器管理者可讀取旅程名稱、你的暱稱和下方勾選的行程。原旅行會連結這份共編行程，確認後才會將變更套用到本機。',
   );
   String get joinLink => _label(
     'Invitation or private access link',
@@ -40,16 +40,16 @@ extension CollaborationLabels on AppLocalizations {
   String get inviteMember =>
       _label('Invite a member', 'Mitglied einladen', '邀請旅伴');
   String get linkHint => _label(
-    'One use within 24 hours. Paste this link into Shared trips in Pappus.',
-    'Einmalig 24 Stunden gültig. Link in Pappus unter Geteilte Reisen einfügen.',
-    '24 小時內限用一次。請將連結貼到 Pappus 的「共編行程」。',
+    'One use within 24 hours. Open with Pappus or paste into Shared trips.',
+    'Einmalig 24 Stunden gültig. In Pappus öffnen oder unter Geteilte Reisen einfügen.',
+    '24 小時內限用一次。用 Pappus 開啟，或將連結貼到「共編行程」。',
   );
   String get accessTitle =>
       _label('Private access link', 'Persönlicher Zugangslink', '個人存取連結');
   String get accessHint => _label(
-    'Save this link privately to reopen after restarting. Anyone with it can act as you. Never use it to invite others.',
-    'Bewahre diesen Link privat für den nächsten Start auf. Er gewährt deine Rechte. Niemals als Einladung teilen.',
-    '請私下保存，重啟 App 後用它重新連線。持有者可使用你的權限，請勿拿來邀請朋友。',
+    'Keep this private backup in case you lose access. Anyone with it can act as you. Never use it to invite others.',
+    'Bewahre diesen Link als private Sicherung auf. Er gewährt deine Rechte. Niemals als Einladung teilen.',
+    '請私下備份此連結，換裝置或遺失連線時可用它恢復身分。持有者可使用你的權限，請勿拿來邀請朋友。',
   );
   String get copyAccess => _label('Copy link', 'Link kopieren', '複製連結');
   String get copyOk => _label('Copied', 'Kopiert', '已複製');
@@ -121,6 +121,27 @@ extension CollaborationLabels on AppLocalizations {
   String get draftLabel =>
       _label('Unsaved stop', 'Nicht gespeichert', '未儲存的行程');
 
+  String get sessionWarning => _label(
+    'Device storage unavailable. Back up your access link. Check local changes before syncing again after restart.',
+    'Speicher nicht verfügbar. Zugangslink sichern und lokale Änderungen nach Neustart prüfen.',
+    '裝置無法讀取或儲存連線。請備份個人存取連結，重啟後再套用前請檢查本機是否已有相同景點。',
+  );
+  String get applyToTrip => _label('Apply to linked trip', 'In verknüpfte Reise übernehmen', '套用至連結的本機行程');
+  String get applyWarning => _label(
+    'Add new stops and update unchanged places in the original trip? Local edits, deleted stops, groups, alternatives, transport and existing order are preserved.',
+    'Neue Stationen und unveränderte Orte übernehmen? Lokale Änderungen, entfernte Orte, Gruppen, Alternativen, Fahrten und Reihenfolge bleiben erhalten.',
+    '要新增共編景點並更新本機未修改的一般景點嗎？本機改過的景點、共編已刪除的景點、群組、備案、交通和既有排序都會保留。',
+  );
+  String applied(int changed, int skipped) => _label(
+    'Applied $changed · Skipped $skipped', '$changed übernommen · $skipped übersprungen', '已套用 $changed 筆，略過 $skipped 筆',
+  );
+  String get cannotSync => _label('Cannot match this trip or stop. Check the original.', 'Reise oder Station prüfen. Zuordnung nicht möglich.', '無法安全對應，請確認本機行程與景點。');
+  String get useLocalStop => _label('Review local version', 'Lokale Version prüfen', '檢視本機版本並送出');
+  String get linkTrip => _label('Save as linked trip', 'Als verknüpfte Reise speichern', '儲存為連結的本機行程');
+  String get tripLinked => _label('Trip linked', 'Reise verknüpft', '已連結本機行程');
+  String get currentStop => _label('Current shared stop', 'Aktuelle Station', '目前的共編版本');
+  String get newStopWarning => _label('This will add a new stop. Check for duplicates first.', 'Neue Station. Bitte zuerst auf Duplikate prüfen.', '儲存後會新增一站，請先確認沒有重複。');
+  String get lastEditor => _label('Last edit', 'Zuletzt geändert', '最後修改');
   String roleLabel(String role) => switch (role) {
     'owner' => liveOwner,
     'editor' => liveEditor,

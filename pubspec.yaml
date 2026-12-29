@@ -35,6 +35,8 @@ dependencies:
   drift_flutter: ^0.3.1
   sqlite3_flutter_libs: ^0.6.0+eol
   shared_preferences: ^2.5.6
+  flutter_secure_storage: ^11.2.0
+  cryptography: ^2.9.0
 
   # Opening / importing / exporting the database file.
   file_picker: ^13.6.3

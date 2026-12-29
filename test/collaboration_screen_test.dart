@@ -16,6 +16,7 @@ import 'package:travelplanner/data/repositories/trip_repository.dart';
 import 'package:travelplanner/features/collaboration/collaboration_api.dart';
 import 'package:travelplanner/features/collaboration/collaboration_screen.dart';
 import 'package:travelplanner/features/collaboration/labels.dart';
+import 'package:travelplanner/features/collaboration/session_store.dart';
 import 'package:travelplanner/l10n/app_localizations.dart';
 
 final _trip = Trip(
@@ -67,9 +68,24 @@ class _Repository extends Fake implements TripRepository {
   ) async => {};
 }
 
+class _Store implements SessionStore {
+  List<Map<String, dynamic>> saved = [];
+
+  @override
+  Future<List<Map<String, dynamic>>> read(String scope) async => saved;
+
+  @override
+  Future<void> write(String scope, List<Map<String, dynamic>> rooms) async {
+    saved = rooms;
+  }
+}
+
 Future<void> _pump(
   WidgetTester tester, {
   Trip? source,
+  String? invite,
+  _Store? store,
+  bool resume = false,
   bool failPreview = false,
   MockClientHandler? respond,
 }) async {
@@ -79,6 +95,8 @@ Future<void> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        bootstrapDbPathProvider.overrideWithValue('test'),
+        sessionStoreProvider.overrideWithValue(store ?? _Store()),
         repositoryProvider.overrideWithValue(_Repository(failPreview)),
         collaborationClientProvider.overrideWithValue((server) {
           if (respond == null) fail('Unexpected HTTP');
@@ -94,7 +112,7 @@ Future<void> _pump(
           GlobalCupertinoLocalizations.delegate,
         ],
         supportedLocales: AppLocalizations.supportedLocales,
-        home: CollaborationScreen(source: source),
+        home: CollaborationScreen(source: source, invite: invite, resume: resume),
       ),
     ),
   );
@@ -106,6 +124,7 @@ Map<String, Object> _room(int rev) => {
   'title': 'Taipei',
   'me': 'guest',
   'rev': rev,
+  if (rev >= 3) 'lastEdit': {'name': 'Alex', 'at': '2026-03-29T10:15:00Z'},
   'members': [
     {'id': 'host', 'name': 'Alex', 'role': 'owner'},
     {'id': 'guest', 'name': 'Sam', 'role': rev == 1 ? 'viewer' : 'editor'},
@@ -125,6 +144,39 @@ void main() {
   final labels = lookupAppLocalizations(const Locale('zh'));
   const origin = 'https://trips.example.org';
   final token = 'a' * 43;
+
+  testWidgets('opening an invitation does not join automatically', (tester) async {
+    await _pump(tester, invite: '$origin/#pappus-invite=$token');
+    expect(find.text(origin), findsOneWidget);
+    expect(find.text(labels.joinPlan), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField).first).obscureText, isTrue);
+  });
+
+  testWidgets('original trip reopens the saved room without a second create', (tester) async {
+    final store = _Store();
+    store.saved = [
+      {
+        'server': origin, 'room': 'room', 'member': 'guest',
+        'token': token, 'title': 'Taipei', 'name': 'Sam',
+        'binding': {
+          'tripId': _trip.id, 'createdAt': _trip.createdAt.microsecondsSinceEpoch,
+          'anchor': '2026-03-28', 'planId': 'room', 'rev': 1, 'stops': [],
+        },
+      },
+    ];
+    var reads = 0;
+    await _pump(tester, source: _trip, resume: true, store: store, respond: (request) async {
+      expect(request.url.path, '/v1/state');
+      expect(request.headers['Authorization'], 'Bearer $token');
+      reads++;
+      return http.Response(jsonEncode(_room(2)), 200);
+    });
+    expect(reads, 1);
+    expect(find.text(labels.applyToTrip), findsOneWidget);
+    expect(find.text(labels.shareLive), findsNothing);
+    expect(store.saved.single['binding'], isNotNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('joining shows the host and requires a name', (tester) async {
     await _pump(tester);
@@ -209,6 +261,11 @@ void main() {
             return http.Response(jsonEncode(_room(rev)), 200);
           case '/v1/change':
             changes.add(jsonDecode(request.body));
+            if (rev == 3) {
+              final next = _room(4);
+              (next['items'] as List).first['title'] = 'Gallery';
+              return http.Response(jsonEncode(next), 200);
+            }
             rev = 3; // Another editor changed the same stop.
             return http.Response('{}', 409);
           default:
@@ -250,6 +307,7 @@ void main() {
         'rev': 2,
         'op': 'edit',
         'id': 'stop',
+        'baseItem': {'title': 'Museum', 'day': 1, 'time': '10:00', 'location': ''},
         'item': {'title': 'Gallery', 'day': 1, 'time': '10:00', 'location': ''},
       },
     ]);
@@ -258,6 +316,19 @@ void main() {
     expect(find.text(labels.draftLabel), findsOneWidget);
     final draft = tester.widget<SelectableText>(find.byType(SelectableText));
     expect(draft.data, contains('Gallery'));
+
+    expect(find.textContaining('${labels.lastEditor} · Alex'), findsOneWidget);
+    await tester.tap(find.text(labels.draftLabel));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('${labels.currentStop} · Park'), findsOneWidget);
+    expect(find.text('Gallery'), findsOneWidget);
+    await tester.tap(find.text(labels.save));
+    await tester.pumpAndSettle();
+    final retry = changes.last as Map;
+    expect(retry['rev'], 3);
+    expect(retry['baseItem']['title'], 'Park');
+    expect(retry['item']['title'], 'Gallery');
+    expect(find.text(labels.draftLabel), findsNothing);
 
     final beforeDispose = reads;
     await tester.pumpWidget(const SizedBox.shrink());

@@ -21,6 +21,25 @@ class PlanEntry {
   final String time;
   final String location;
 
+  int? get startMinutes => time.isEmpty
+      ? null
+      : int.parse(time.substring(0, 2)) * 60 + int.parse(time.substring(3));
+
+  factory PlanEntry.fromJson(Map<String, dynamic> row) {
+    final day = row['day'] as int;
+    final time = row['time'] as String;
+    if (day < 1 || day > 3650 || (time.isNotEmpty && !_time.hasMatch(time))) {
+      _invalid();
+    }
+    return PlanEntry(
+      id: _text(row['id']),
+      day: day,
+      title: _text(row['title']),
+      time: time,
+      location: _text(row['location'], max: 500, allowEmpty: true),
+    );
+  }
+
   Map<String, Object> toJson() => {
     'day': day,
     'title': title,
@@ -45,6 +64,7 @@ class SharedPlan {
     required this.me,
     required this.members,
     required this.items,
+    this.lastEdit,
   });
 
   final String id;
@@ -53,6 +73,7 @@ class SharedPlan {
   final String me;
   final List<PlanMember> members;
   final List<PlanEntry> items;
+  final ({String name, DateTime at})? lastEdit;
 
   String get role => members.firstWhere((m) => m.id == me).role;
 
@@ -84,26 +105,15 @@ class SharedPlan {
     final items = <PlanEntry>[];
     final seen = <String>{};
     for (final row in rows.cast<Map<String, dynamic>>()) {
-      final id = _text(row['id']);
-      final day = row['day'] as int;
-      final time = row['time'] as String;
-      if (!seen.add(id) ||
-          day < 1 ||
-          day > 3650 ||
-          (time.isNotEmpty && !_time.hasMatch(time))) {
-        _invalid();
-      }
-      items.add(
-        PlanEntry(
-          id: id,
-          day: day,
-          title: _text(row['title']),
-          time: time,
-          location: _text(row['location'], max: 500, allowEmpty: true),
-        ),
-      );
+      final item = PlanEntry.fromJson(row);
+      if (!seen.add(item.id)) _invalid();
+      items.add(item);
     }
+    final edit = json['lastEdit'] as Map<String, dynamic>?;
+    final at = edit == null ? null : DateTime.tryParse(edit['at'] as String);
+    if (edit != null && (at == null || !at.isUtc)) _invalid();
     return SharedPlan(
+      lastEdit: edit == null ? null : (name: _text(edit['name'], max: 80), at: at!),
       id: _text(json['id']),
       title: title,
       rev: rev,

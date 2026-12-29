@@ -8,10 +8,17 @@ import 'collaboration_api.dart';
 
 /// A deliberately narrow projection. Never export the trip bundle here: it
 /// includes every alternative and would read private files into memory.
+typedef SelectedStop = ({int localId, PlanEntry entry});
+typedef PlanPreview = ({DateTime anchor, List<SelectedStop> stops});
+
 Future<List<PlanEntry>> snapshotEntries(
   TripRepository repository,
   Trip trip,
-) async {
+) async => [
+  for (final stop in (await previewPlan(repository, trip)).stops) stop.entry,
+];
+
+Future<PlanPreview> previewPlan(TripRepository repository, Trip trip) async {
   final items = await repository.itemsFor(trip.id);
   final sets = await repository.alternativeSetsFor(trip.id);
   final branches = await repository.alternativeBranchesFor(trip.id);
@@ -34,12 +41,14 @@ Future<List<PlanEntry>> snapshotEntries(
         : chosenDays[item.alternativeId];
     if (day != null) (byDay[day] ??= []).add(item);
   }
-  if (byDay.isEmpty) return [];
+  if (byDay.isEmpty) {
+    return (anchor: normalizeDay(trip.startDate ?? DateTime.now()), stops: <SelectedStop>[]);
+  }
 
   final days = byDay.keys.toList()..sort();
   final start = trip.startDate ?? days.first;
   final first = start.isBefore(days.first) ? start : days.first;
-  final entries = <PlanEntry>[];
+  final entries = <SelectedStop>[];
   for (final day in days) {
     final number = daysBetween(first, day) + 1;
     if (number > 3650) throw const FormatException('Plan spans too many days');
@@ -51,13 +60,13 @@ Future<List<PlanEntry>> snapshotEntries(
     );
     for (final item in itemsInDayOrder(blocks)) {
       if (entries.length >= 1000) throw const FormatException('Too many stops');
-      entries.add(_entry(item, number));
+      entries.add((localId: item.id, entry: projectStop(item, number)));
     }
   }
-  return entries;
+  return (anchor: normalizeDay(first), stops: entries);
 }
 
-PlanEntry _entry(ItineraryItem item, int day) {
+PlanEntry projectStop(ItineraryItem item, int day) {
   var title = item.title?.trim() ?? '';
   var location = item.location?.trim() ?? '';
   if (item.kind == ItemKind.transport) {
@@ -96,10 +105,6 @@ Future<int> savePlanCopy(
   var lastDay = 1;
   for (final entry in plan.items) {
     if (entry.day > lastDay) lastDay = entry.day;
-    final time = entry.time;
-    final minutes = time.isEmpty
-        ? null
-        : int.parse(time.substring(0, 2)) * 60 + int.parse(time.substring(3));
     items.add(
       BundleItem(
         localId: items.length + 1,
@@ -107,7 +112,7 @@ Future<int> savePlanCopy(
         sortOrder: slots.update(entry.day, (i) => i + 1, ifAbsent: () => 0),
         kind: ItemKind.place,
         title: entry.title,
-        startMinutes: minutes,
+        startMinutes: entry.startMinutes,
         location: entry.location.isEmpty ? null : entry.location,
       ),
     );

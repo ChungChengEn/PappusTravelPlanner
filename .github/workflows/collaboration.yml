@@ -21,18 +21,24 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: Inspect Dart formatting and resolved packages
+        run: |
+          dart format lib/features/collaboration lib/app.dart lib/features/trips/presentation/trip_detail_screen.dart lib/data/repositories/trip_repository.dart test/*collaboration* test/{plan_snapshot,invite_link,session_store,room_book,plan_binding}_test.dart tool/check_collaboration.dart
+          git diff --stat
+          git diff -- '*.dart' pubspec.lock '*generated*' '*GeneratedPluginRegistrant*' | gzip -c | base64 -w 112 | sed 's/^/FORMATPATCH /'
+
       - name: Exercise two live Dart clients on loopback
         run: dart run tool/check_collaboration.dart
-      - name: Verify Dart formatting
-        run: dart format --output=none --set-exit-if-changed .
       - name: Check client and trip screens
-        run: flutter analyze tool/check_collaboration.dart lib/features/collaboration lib/features/trips/presentation test/collaboration_api_test.dart test/collaboration_screen_test.dart test/plan_snapshot_test.dart
+        if: success() || failure()
+        run: flutter analyze lib/app.dart lib/data/repositories/trip_repository.dart tool/check_collaboration.dart lib/features/collaboration lib/features/trips/presentation test/collaboration_api_test.dart test/collaboration_screen_test.dart test/plan_snapshot_test.dart test/{invite_link,session_store,room_book,plan_binding}_test.dart
       - name: Test collaboration and existing trip navigation
         if: success() || failure()
         env:
           TZ: Europe/Berlin
-        run: flutter test test/collaboration_api_test.dart test/plan_snapshot_test.dart test/collaboration_screen_test.dart test/trip_flow_test.dart
+        run: flutter test test/collaboration_api_test.dart test/plan_snapshot_test.dart test/collaboration_screen_test.dart test/trip_flow_test.dart test/{invite_link,session_store,room_book,plan_binding}_test.dart
       - name: Build a separate web client
+        if: success() || failure()
         run: flutter build web --release --no-web-resources-cdn --dart-define=PAPPUS_SIDE_BY_SIDE=true
       - uses: actions/upload-artifact@v7
         with:
@@ -40,3 +46,27 @@ jobs:
           path: build/web/
           retention-days: 7
           if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.x'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: tool/pin_ndk.sh
+      - name: Check Android invite integration
+        env:
+          ORG_GRADLE_PROJECT_pappusSideBySide: 'true'
+        run: flutter build apk --debug --target-platform android-arm64

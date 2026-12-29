@@ -1,12 +1,17 @@
 """Run with python3 -B -m unittest discover -s server -v."""
 
+import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from datetime import datetime, timezone
+import hashlib
 import http.client
 import json
 from pathlib import Path
+import shutil
 import socket
 import sqlite3
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -57,8 +62,16 @@ class CollaborationTest(unittest.TestCase):
                                  ORIGIN if origin == ORIGIN else None)
                 if path == "/":
                     self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
-                    self.assertIn("default-src 'none'", response.headers["Content-Security-Policy"])
+                    policy = response.headers["Content-Security-Policy"]
+                    self.assertIn("default-src 'none'", policy)
+                    self.assertIn("frame-ancestors 'none'", policy)
+                    self.assertNotIn("unsafe-inline", policy)
+                    self.assertEqual(raw.count(b"<script"), 1)
+                    script = raw.split(b"<script>")[1].split(b"</script>")[0]
+                    digest = base64.b64encode(hashlib.sha256(script).digest()).decode()
+                    self.assertIn(f"script-src 'sha256-{digest}'", policy)
                     return raw.decode()
+                self.assertNotIn("script-src", response.headers["Content-Security-Policy"])
                 return json.loads(raw) if raw else None
 
     def invite(self, role="editor"):
@@ -112,6 +125,99 @@ class CollaborationTest(unittest.TestCase):
         state = self.call("state", winner)
         self.assertEqual(state["rev"], 3)
         self.assertEqual(len(state["items"]), 2)
+
+    def test_legacy_trip_and_last_content_edit_survive_restart(self):
+        original = self.call("state", self.owner)
+        self.assertNotIn("lastEdit", original)
+        # Reproduce the previous trips table while retaining the member's key.
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("CREATE TABLE old_trips(id TEXT PRIMARY KEY, title TEXT NOT NULL, "
+                       "rev INTEGER NOT NULL, items TEXT NOT NULL)")
+            db.execute("INSERT INTO old_trips SELECT id, title, rev, items FROM trips")
+            db.execute("DROP TABLE trips")
+            db.execute("ALTER TABLE old_trips RENAME TO trips")
+        self.server.store = Store(self.db, KEY)
+        self.assertEqual(self.call("state", self.owner), original)
+        member = self.join()
+        self.assertNotIn("lastEdit", member["state"])
+        state = self.call("change", member["token"], {"op": "add", "item": STOP, "rev": 2})
+        edit = state["lastEdit"]
+        self.assertEqual(set(edit), {"name", "at"})
+        self.assertEqual(edit["name"], "B")
+        self.assertEqual(datetime.fromisoformat(edit["at"]).tzinfo, timezone.utc)
+        self.call("change", self.owner, {"op": "role", "id": member["state"]["me"],
+                                         "role": "viewer", "rev": 3})
+        self.call("change", self.owner, {"op": "edit", "id": state["items"][0]["id"],
+                                         "item": STOP, "rev": 4})  # Unchanged content.
+        self.server.store = Store(self.db, KEY)
+        self.assertEqual(self.call("state", self.owner)["lastEdit"], edit)
+        self.assertEqual(self.join("viewer")["state"]["lastEdit"], edit)
+
+    def test_concurrent_edits_to_different_stops_on_same_and_different_days(self):
+        key = self.join()["token"]
+        stops = [STOP, dict(STOP, title="午餐"), dict(STOP, day=2)]
+        for rev, stop in enumerate(stops[1:], 2):
+            state = self.call("change", key, {"op": "add", "item": stop, "rev": rev})
+        edits = [{"op": "edit", "rev": state["rev"], "id": entry["id"], "baseItem": stop,
+                  "item": dict(stop, time=f"1{i}:00")}
+                 for i, (entry, stop) in enumerate(zip(state["items"], stops))]
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = list(pool.map(lambda token, edit: self.call("change", token, edit),
+                                    [self.owner, key, self.owner], edits))
+        self.assertCountEqual([s["rev"] for s in results], [5, 6, 7])
+        final = self.call("state", key)
+        self.assertEqual(final["items"], [dict(e["item"], id=e["id"]) for e in edits])
+
+    def test_same_stop_changed_or_removed_rejects_original_form(self):
+        member = self.join()
+        target = member["state"]["items"][0]["id"]
+        edit = {"op": "edit", "rev": 2, "id": target, "baseItem": STOP,
+                "item": dict(STOP, time="10:00")}
+        other = dict(edit, item=dict(STOP, location="集合點"))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda token, data: self.call("change", token, data, None),
+                                    [self.owner, member["token"]], [edit, other]))
+        self.assertCountEqual([s.get("error") for s in results], [None, "conflict"])
+        state = self.call("state", self.owner)
+        winner = 0 if "rev" in results[0] else 1
+        self.assertEqual(state["items"], [dict([edit, other][winner]["item"], id=target)])
+        self.assertEqual(state["lastEdit"]["name"], ["A", "B"][winner])
+        # A newer poll must not make a stale form valid.
+        self.call("change", self.owner, dict(edit, rev=3), 409)
+        self.assertEqual(self.call("state", self.owner), state)
+        deleted = self.call("change", self.owner, {"op": "delete", "id": target, "rev": 3})
+        self.call("change", member["token"], edit, 409)
+        self.assertEqual(self.call("state", self.owner), deleted)
+
+    def test_only_same_day_conditional_edits_can_cross_a_join(self):
+        target = self.call("state", self.owner)["items"][0]["id"]
+        edit = {"op": "edit", "rev": 1, "id": target, "baseItem": STOP,
+                "item": dict(STOP, time="10:00")}
+        member = self.join()
+        for invalid in (dict(STOP, notes="private"), dict(STOP, day=True), None):
+            self.call("change", self.owner, dict(edit, baseItem=invalid), 400)
+        for rejected in (dict(edit, item=dict(STOP, day=2)), dict(edit, rev=3),
+                         dict(edit, rev=0), dict(edit, baseItem=dict(STOP, title="其他")),
+                         {"op": "edit", "rev": 1, "id": target, "item": edit["item"]},
+                         dict(edit, op="move"), dict(edit, op="delete"), dict(edit, op="add"),
+                         dict(edit, op="role", id=member["state"]["me"], role="viewer"),
+                         dict(edit, op="remove", id=member["state"]["me"]), dict(edit, op="close")):
+            self.call("change", self.owner, rejected, 409)
+        state = self.call("change", self.owner, edit)
+        self.assertEqual(state["rev"], 3)
+        self.assertEqual(state["members"], member["state"]["members"])
+        self.assertEqual(state["items"][0]["time"], "10:00")
+
+    def test_conditional_edit_rechecks_membership_before_baseline(self):
+        member = self.join()
+        uid, key = member["state"]["me"], member["token"]
+        edit = {"op": "edit", "rev": 2, "id": member["state"]["items"][0]["id"],
+                "baseItem": STOP, "item": dict(STOP, time="10:00")}
+        self.call("change", self.owner, {"op": "role", "id": uid, "role": "viewer", "rev": 2})
+        self.call("change", key, edit, 403)
+        self.call("change", self.owner, {"op": "remove", "id": uid, "rev": 3})
+        self.call("change", key, edit, 401)
+        self.assertNotIn("lastEdit", self.call("state", self.owner))
 
     def test_edit_move_delete(self):
         member = self.join()
@@ -179,5 +285,40 @@ class CollaborationTest(unittest.TestCase):
         page = self.call("/")
         self.assertIn("Pappus", page)
         self.assertIn("共編行程", page)
-        self.assertNotIn("<script", page)
+        self.assertIn('id="launch" hidden', page)
+        self.assertNotIn(self.owner, page)
         self.assertNotIn(TRIP["title"], page)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js required for the browser script test")
+    def test_only_explicit_click_can_forward_an_https_invite(self):
+        page = self.call("/")
+        script = page.split("<script>")[1].split("</script>")[0]
+        # Run the exact shipped script with a fake browser. No outgoing requests.
+        harness = """
+const assert = require('node:assert/strict');
+const token = 'a'.repeat(43);
+const link = 'https://trips.example.org:8443/#pappus-invite=' + token;
+const location = new URL(link);
+const sent = [];
+location.assign = value => sent.push(value);
+const handlers = {};
+const window = {addEventListener: (name, fn) => handlers[name] = fn};
+const section = {hidden: true};
+const document = {getElementById: id => id === 'launch' ? section : window};
+"""
+        checks = """
+assert.equal(section.hidden, false);
+assert.deepEqual(sent, []);
+handlers.click();
+assert.deepEqual(sent, [link.replace('https:', 'pappus-invite:')]);
+for (const invalid of [link.replace('invite', 'access'), link.replace('https:', 'http:'),
+                       link.replace('/#', '/?q=x#'), link.replace('//', '//user@'),
+                       link.slice(0, -1), link + 'a', link + '#pappus-access=' + token]) {
+  location.href = invalid;
+  handlers.click(); // Also check at click time, before the hashchange event.
+  handlers.hashchange();
+  assert.equal(section.hidden, true);
+}
+assert.equal(sent.length, 1);
+"""
+        subprocess.run(["node"], input=harness + script + checks, text=True, check=True, timeout=10)

@@ -71,6 +71,7 @@ Future<void> _exercise(CollaborationApi a, CollaborationApi b) async {
   final change = {
     'op': 'edit',
     'id': plan.items.single.id,
+    'baseItem': stop.toJson(),
     'item': {...stop.toJson(), 'time': '11:30'},
   };
   await _reject(b.change(guest.token, plan.rev, change), 403);
@@ -93,6 +94,8 @@ Future<void> _exercise(CollaborationApi a, CollaborationApi b) async {
   final synced = (await a.fetch(owner.token, since: upgraded.rev))!;
   _check(
     synced.rev == saved.rev &&
+        synced.lastEdit?.name == '乙' &&
+        synced.lastEdit?.at.isUtc == true &&
         synced.items.single.time == '11:30' &&
         synced.items.single.title == stop.title,
     'Stale delete overwrote an edit or UTF-8 did not round-trip.',

@@ -16,6 +16,20 @@
 	<string>6.0</string>
 	<key>CFBundleName</key>
 	<string>Pappus</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).invite</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>pappus-invite</string>
+			</array>
+		</dict>
+	</array>
+	<!-- SceneDelegate sends these directly to the invitation form. -->
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

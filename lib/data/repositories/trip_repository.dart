@@ -19,6 +19,10 @@ class TripRepository {
 
   final AppDatabase _db;
 
+  /// Keep a read, its conflict checks and the resulting writes together.
+  Future<T> transaction<T>(Future<T> Function() action) =>
+      _db.transaction(action);
+
   // --- trips ---
   Stream<List<Trip>> watchTrips() => _db.tripDao.watchAllTrips();
   Stream<Trip> watchTrip(int id) => _db.tripDao.watchTrip(id);
